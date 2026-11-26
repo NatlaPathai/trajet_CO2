@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- EXEMPLE SYNTHÉTIQUE : aucune réponse ORS réelle, aucun trajet utilisable. -->
+<gpx xmlns="https://raw.githubusercontent.com/GIScience/openrouteservice-schema/main/gpx/v2/ors-gpx.xsd" version="1.0" creator="test-local">
+  <rte>
+    <rtept lat="52.52" lon="13.41"><extensions><distance>80</distance><duration>60</duration></extensions></rtept>
+    <rtept lat="52.521" lon="13.411"><extensions><distance>20</distance><duration>30</duration></extensions></rtept>
+    <extensions><distance>150</distance><duration>120</duration></extensions>
+  </rte>
+  <extensions><profile>foot-walking</profile><distance-units>m</distance-units></extensions>
+</gpx>
