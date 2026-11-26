@@ -1,4 +1,10 @@
-"""Calculs de l'application, indépendants de Streamlit. Pas d'appel réseau à l'import."""
+"""Assembler les sources pour produire une comparaison porte à porte.
+
+ecotrajets.py collecte et normalise les réponses principales. Ce fichier
+organise leur utilisation : recherche de lieux, choix des aéroports, ajout des
+hypothèses, calcul par tronçon et exports. app.py affiche ensuite le résultat.
+Aucun appel réseau n'est lancé au simple import de ce module.
+"""
 from __future__ import annotations
 
 import copy
@@ -28,6 +34,11 @@ COLORS = {'WALK': '#6b7280', 'BIKE': '#00866a', 'CAR': '#d77c38',
 
 @dataclass(frozen=True)
 class Options:
+    """Hypothèses choisies dans l'interface, distinctes des données fournisseurs.
+
+    Elles sont copiées dans le résultat pour pouvoir expliquer ou reproduire
+    une comparaison : occupation de la voiture, marges et vitesse de simulation.
+    """
     occupants: int = 1
     parking_min: int = 10
     include_flight: bool = True
@@ -69,6 +80,11 @@ def validate_scenario(scenario: dict):
 
 
 def local_airports(root: Path) -> list[dict]:
+    """Charger le sous-ensemble OurAirports déjà enregistré dans le projet.
+
+    Cela initialise les sélecteurs sans téléchargement au démarrage. Ce CSV est
+    un instantané daté, pas la liste mondiale mise à jour à chaque ouverture.
+    """
     path = root / 'exemples/aeroports_allemands.csv'
     rows = list(csv.DictReader(path.read_text(encoding='utf-8-sig').splitlines()))
     for row in rows:
@@ -77,12 +93,23 @@ def local_airports(root: Path) -> list[dict]:
 
 
 def update_airports(root: Path) -> list[dict]:
+    """Télécharger le CSV mondial puis appliquer le filtre german_airports().
+
+    Le résultat est renvoyé à l'interface, qui le garde dans sa session.
+    Cette fonction ne réécrit pas le CSV d'exemple livré dans le dépôt.
+    """
     config = load_env(root / '.env')
     http = HttpClient(root / '.cache', config.get('APP_CONTACT', ''))
     return german_airports(http.request(AIRPORT_URL, ttl=86400).decode('utf-8-sig'))
 
 
 def search_places(root: Path, query: str) -> list[dict]:
+    """Transformer un nom/adresse en candidats géographiques via Pelias/HeiGIT.
+
+    Le JSON/GeoJSON reçu est réduit à nom, lat et lon. Le filtre DEU limite la
+    recherche à l'Allemagne. Cette opération prépare les points d'entrée ;
+    elle ne calcule ni itinéraire ni empreinte carbone.
+    """
     if len(query.strip()) < 3:
         raise ValueError('Saisir au moins trois caractères.')
     config = load_env(root / '.env')
@@ -96,6 +123,8 @@ def search_places(root: Path, query: str) -> list[dict]:
     for feature in data.get('features', []):
         point = feature.get('geometry', {}).get('coordinates', [])
         if len(point) >= 2:
+            # Une géométrie GeoJSON est [longitude, latitude] ; l'application
+            # travaille avec latitude puis longitude, notamment pour Folium.
             result.append({'nom': feature.get('properties', {}).get('label', query),
                            'lat': float(point[1]), 'lon': float(point[0])})
     return result
@@ -107,6 +136,8 @@ def airport_access_point(http: HttpClient, airport: dict) -> dict:
     Aucun arrêt éloigné n'est accepté sur la seule similitude du nom. Le lieu et
     la méthode retenus sont enregistrés pour rendre l'approximation vérifiable.
     """
+    # Relier le code IATA du CSV à des arrêts d'une autre source (Transitous).
+    # Ce rapprochement associe le nom/code recherché ET une proximité spatiale.
     rows = json.loads(http.request('https://api.transitous.org/api/v1/geocode',
         params={'text': f"Flughafen {airport['iata']}", 'type': 'STOP'}, ttl=86400))
     candidates = [row for row in rows if row.get('country') == 'DE'
@@ -114,6 +145,8 @@ def airport_access_point(http: HttpClient, airport: dict) -> dict:
         and haversine((airport['lat'],airport['lon']), (row['lat'],row['lon'])) < 6000]
     if not candidates:
         raise SourceError(f"Point d’accès à {airport['iata']} non identifié ; les autres modes restent disponibles.")
+    # Le premier candidat filtré est retenu dans l'ordre du fournisseur.
+    # Ce n'est pas une garantie de terminal exact ni d'accès le plus rapide.
     chosen = candidates[0]
     return {'nom': chosen['name'], 'lat': chosen['lat'], 'lon': chosen['lon'],
             'stop_id': chosen['id'], 'source': 'Transitous',
@@ -121,7 +154,12 @@ def airport_access_point(http: HttpClient, airport: dict) -> dict:
 
 
 def roadside(journey: dict, scenario: dict, departure: str, options: Options) -> dict:
-    """Un trajet complet au format commun, sans modifier l'adaptateur ni son cache."""
+    """Ajouter aux données ORS les éléments propres à notre comparaison.
+
+    Le parcours fourni est copié : ajouter stationnement et occupation ne doit
+    pas modifier le résultat d'origine. La géométrie reste celle du fournisseur.
+    duration_s conserve le temps ORS ; elapsed_s ajoute nos éventuelles marges.
+    """
     route = copy.deepcopy(journey)
     route.update(id=route['mode'].lower(), label=NAMES[route['mode']], simulated=False,
                  start=departure, initial_wait_s=0, legs=[])
@@ -132,11 +170,15 @@ def roadside(journey: dict, scenario: dict, departure: str, options: Options) ->
     route['notes'] = []
     if route['mode'] == 'CAR':
         if leg['carbon_kg'] is not None:
+            # Impact CO2 a été interrogé pour un occupant : répartir cette
+            # estimation entre les personnes, sans la diviser une seconde fois ailleurs.
             leg['carbon_kg'] /= options.occupants
             route['carbon_kg'] = leg['carbon_kg']
         route['elapsed_s'] += options.parking_min * 60
         route['notes'].append(f'{options.occupants} occupant(s) ; {options.parking_min} min de stationnement supposées ; trafic en temps réel exclu.')
         route['legs'].append(leg)
+        # Ce tronçon représente une hypothèse de temps, pas une réponse API.
+        # Son carbone à zéro signifie « hors périmètre du calcul déplacement ».
         route['legs'].append({'mode': 'PARKING', 'duration_s': options.parking_min*60,
             'distance_m': 0, 'carbon_kg': 0, 'geometry': [],
             'from': scenario['arrivee']['nom'], 'to': scenario['arrivee']['nom'], 'source': 'Hypothèse réglable'})
@@ -150,6 +192,11 @@ def roadside(journey: dict, scenario: dict, departure: str, options: Options) ->
 
 
 def public_transport(journey: dict, index: int) -> dict:
+    """Compléter le trajet Transitous normalisé pour l'affichage et les exports.
+
+    La durée à comparer est door_to_door_s : elle inclut l'attente initiale,
+    contrairement à la seule durée entre premier départ et dernière arrivée.
+    """
     route = copy.deepcopy(journey)
     route.update(id=f'transit-{index}', label=f'Transports publics · {index+1}', simulated=False,
                  elapsed_s=journey['door_to_door_s'], moving_s=sum(x['duration_s'] for x in journey['legs']),
@@ -161,11 +208,18 @@ def public_transport(journey: dict, index: int) -> dict:
 
 
 def sum_carbon(legs: list[dict]) -> float | None:
+    """Ne publier une somme que si tous les tronçons ont un carbone connu."""
     values = [leg.get('carbon_kg') for leg in legs]
     return sum(values) if values and all(value is not None for value in values) else None
 
 
 def flight_route(scenario, departure, options, origin, destination, access, egress, air_carbon):
+    """Construire un scénario aérien, pas rechercher un vol commercial.
+
+    Entrées : aéroports OurAirports, transferts routiers ORS, carbone Impact CO2
+    et hypothèses utilisateur. La durée du vol est estimée par distance/vitesse
+    plus une marge. L'existence de la liaison et ses horaires ne sont pas connus.
+    """
     if origin['iata'] == destination['iata']:
         raise ValueError('Choisir deux aéroports distincts pour simuler un vol.')
     distance = haversine((origin['lat'], origin['lon']), (destination['lat'], destination['lon']))
@@ -180,6 +234,9 @@ def flight_route(scenario, departure, options, origin, destination, access, egre
                      'carbon_kg': carbon/options.occupants if carbon is not None else None,
                      'source': 'openrouteservice'})
     access_leg, egress_leg = legs
+    # Les cinq tronçons rendent le total explicable : route, marge avant vol,
+    # vol, marge de sortie, route. Les marges de temps n'ajoutent pas d'émission
+    # de déplacement ; les bâtiments et retours à vide sont hors périmètre.
     legs = [access_leg,
         {'mode': 'SECURITY', 'duration_s': options.preflight_min*60, 'distance_m': 0,
          'carbon_kg': 0, 'geometry': [], 'from': origin['iata'], 'to': origin['iata'], 'source': 'Hypothèse réglable'},
@@ -210,6 +267,14 @@ def flight_route(scenario, departure, options, origin, destination, access, egre
 def compare(root: Path, scenario: dict, departure: str, options: Options,
             airports: tuple[dict, dict] | None = None,
             progress: Callable[[str], None] = lambda _: None) -> dict:
+    """Point d'entrée du calcul déclenché par « Comparer les trajets ».
+
+    Retourner un bundle (ensemble de résultats) avec demande, hypothèses, trajets,
+    erreurs et provenance. Les clés servent aux clients HTTP et ne sont pas
+    ajoutées à ce résultat exportable. Une erreur d'un fournisseur est conservée
+    sans supprimer les parcours obtenus auprès des autres.
+    """
+    # 1. Valider les paramètres et préparer les accès communs aux services.
     validate_scenario(scenario)
     iso_time(departure)
     options.validate()
@@ -226,6 +291,8 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             bundle['errors'].append({'mode': route['mode'], 'stage': 'carbone', 'message': str(exc)})
 
+    # 2. Pour chaque mode terrestre : GPX ORS -> trajet normalisé -> carbone
+    # Impact CO2 -> ajout des hypothèses d'occupation et de stationnement.
     for mode in ('WALK', 'BIKE', 'CAR'):
         progress(f'Calcul du trajet : {NAMES[mode].lower()}…')
         try:
@@ -235,6 +302,8 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             bundle['errors'].append({'mode': mode, 'stage': 'trajet', 'message': str(exc)})
 
+    # 3. Transitous fournit les propositions et tronçons. L'harmonisation puis
+    # l'enrichissement carbone permettent de les comparer aux trajets ORS.
     progress('Recherche des correspondances en transports publics…')
     try:
         journeys = normalize_transit(fetch_transit(http, scenario, departure), departure)
@@ -246,6 +315,8 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
     except (SourceError, ValueError, KeyError, TypeError) as exc:
         bundle['errors'].append({'mode': 'TRANSIT', 'stage': 'trajet', 'message': str(exc)})
 
+    # 4. Si demandé, croiser les sources : aéroports CSV, arrêts Transitous
+    # pour leurs accès, routes ORS et émissions Impact CO2. Le vol reste simulé.
     if options.include_flight:
         progress('Simulation aérienne et calcul des transferts aéroport…')
         try:
@@ -276,6 +347,11 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
 
 
 def load_demo(root: Path, index=0) -> dict:
+    """Charger des résultats déjà enregistrés, sans appeler les API de calcul.
+
+    snapshot=True permet à app.py de signaler que les horaires sont historiques.
+    Ces fichiers sont des exemples allégés, distincts du cache HTTP temporaire.
+    """
     complete = root / 'exemples/comparaison_reference.json'
     if index == 0 and complete.exists():
         bundle = json.loads(complete.read_text(encoding='utf-8'))
@@ -296,6 +372,12 @@ def load_demo(root: Path, index=0) -> dict:
 
 
 def csv_export(bundle: dict) -> str:
+    """Exporter une ligne par trajet avec unités lisibles, sources et hypothèses.
+
+    Les conversions mètres -> km et secondes -> minutes servent ici à la lecture ;
+    le modèle interne garde les unités d'origine. Le JSON conserve le détail
+    des tronçons, qui n'est pas développé dans ce tableau de synthèse.
+    """
     stream = io.StringIO(newline='')
     fields = ['trajet', 'mode', 'source', 'simulation', 'distance_km', 'duree_totale_min',
               'attente_initiale_min', 'kg_co2e_personne', 'depart_demande', 'cree_le',
@@ -313,6 +395,13 @@ def csv_export(bundle: dict) -> str:
 
 
 def geojson_export(route: dict) -> dict:
+    """Transformer les tracés internes en GeoJSON exploitable par d'autres outils.
+
+    Une Feature est créée par tronçon possédant au moins deux points ; les
+    attentes sans géométrie sont omises. Inverser lat/lon est indispensable
+    car GeoJSON exige [longitude, latitude]. Les méthodes et la provenance restent
+    dans properties, y compris l'indication d'un exemple à géométrie simplifiée.
+    """
     features = []
     for leg in route['legs']:
         coords = leg.get('geometry') or []

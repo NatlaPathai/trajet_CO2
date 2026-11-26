@@ -3,6 +3,14 @@
 Application web locale, principalement en Python, pour comparer les trajets et
 leur empreinte climatique estimée. Première version centrée sur l’Allemagne.
 
+## Comprendre les sources et le code
+
+Le [guide du traitement des données](docs/TRAITEMENT_DONNEES.md) suit chaque
+source depuis sa collecte jusqu'à l'affichage et aux exports. Il identifie les
+fichiers et fonctions responsables, les transformations et les hypothèses.
+Les modules `ecotrajets.py`, `moteur.py`, `app.py` et `configurer.py` sont
+commentés en français pour accompagner la lecture.
+
 ## Démarrer sous Windows
 
 1. Télécharger ce dépôt via **Code → Download ZIP** sur

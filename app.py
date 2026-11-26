@@ -1,4 +1,9 @@
-"""Interface locale : python -m streamlit run app.py"""
+"""Interface locale : saisie, carte, comparaison et export des données.
+
+Lancer avec python -m streamlit run app.py. Ce fichier délègue les calculs et
+l'accès aux sources à moteur.py et ecotrajets.py ; il exploite leurs dictionnaires
+pour produire les éléments visuels. Voir docs/TRAITEMENT_DONNEES.md.
+"""
 from __future__ import annotations
 
 import copy
@@ -42,6 +47,8 @@ footer{display:none}
 
 
 def reset_points(index):
+    # Au démarrage ou au choix d'un exemple, lire des fichiers locaux plutôt que
+    # consommer des appels API. Le bundle garde le statut d'instantané historique.
     st.session_state.points = copy.deepcopy(SCENARIOS[index])
     st.session_state.bundle = load_demo(ROOT, index)
     st.session_state.map_rev = st.session_state.get('map_rev', 0) + 1
@@ -51,6 +58,8 @@ def reset_points(index):
 if 'points' not in st.session_state:
     reset_points(0)
 if 'airports' not in st.session_state:
+    # session_state conserve les données entre interactions d'une même session
+    # Streamlit. Ce n'est ni une base partagée ni un enregistrement définitif.
     st.session_state.airports = local_airports(ROOT)
 
 
@@ -92,6 +101,8 @@ with st.sidebar:
             search_target = st.radio('Utiliser comme', ['Départ', 'Arrivée'], horizontal=True)
             searched = st.form_submit_button('Rechercher')
         if searched:
+            # Le géocodage ne part qu'après validation du formulaire. Un candidat
+            # choisi devient un point nom/lat/lon pour les futurs calculs de trajet.
             try:
                 with st.spinner('Recherche du lieu…'):
                     st.session_state.geo_results = search_places(ROOT, query)
@@ -172,6 +183,8 @@ with st.sidebar:
                 st.success('Configuration enregistrée. Vous pouvez lancer une comparaison.')
         if st.button('Actualiser les aéroports'):
             try:
+                # Cette actualisation remplace la liste en mémoire de la session,
+                # pas le CSV d'exemple présent dans le dépôt.
                 st.session_state.airports = update_airports(ROOT)
                 st.success('Référentiel actualisé.')
                 st.rerun()
@@ -183,6 +196,9 @@ st.title('Votre trajet, son impact.')
 st.markdown('<p class="intro">Explorez les possibilités, comparez le temps nécessaire et les émissions estimées pour une personne.</p>', unsafe_allow_html=True)
 
 if calculate:
+    # Les calculs d'itinéraires partent seulement sur ce clic. Conserver le bundle
+    # permet ensuite de changer l'affichage, le graphique ou l'export sans refaire
+    # la recherche. Le géocodage et l'actualisation ont leurs propres boutons.
     with st.status('Comparaison en cours…', expanded=True) as status:
         try:
             result = compare(ROOT, copy.deepcopy(points), departure, options, selected_airports, progress=status.write)
@@ -194,6 +210,8 @@ if calculate:
             status.update(label='Vérifier les points sélectionnés', state='error', expanded=False)
 
 bundle = st.session_state.bundle
+# Toujours afficher les hypothèses de la recherche ayant produit ces résultats,
+# pas attribuer rétroactivement de nouveaux réglages à une ancienne comparaison.
 routes = bundle['routes']
 same_points = scenario_key(points) == scenario_key(bundle['scenario'])
 same_options = asdict(options) == bundle['options']
@@ -223,6 +241,9 @@ else:
 
 map_col, summary_col = st.columns([1.65, 1], gap='large')
 with map_col:
+    # OpenStreetMap fournit uniquement le fond cartographique (tuiles chargées
+    # par le navigateur). Les lignes des trajets viennent des géométries ORS ou
+    # Transitous, ou de la liaison théorique entre aéroports pour le vol simulé.
     fig = folium.Map(location=[51.1,10.4], zoom_start=6, tiles=None, control_scale=True)
     folium.TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                      attr='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
@@ -243,6 +264,8 @@ with map_col:
     map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=550,
                          use_container_width=True, returned_objects=['last_clicked'])
     if map_data and map_data.get('last_clicked'):
+        # Un clic fournit des coordonnées ; il prépare la prochaine demande
+        # sans interroger les services de calcul d'itinéraires immédiatement.
         click = map_data['last_clicked']
         signature = (round(click['lat'],6),round(click['lng'],6))
         if signature != st.session_state.get('last_map_click'):
@@ -258,6 +281,9 @@ with summary_col:
     st.subheader('Les options en un regard')
     st.caption('Durées totales selon les hypothèses enregistrées · émissions par personne')
     representatives = []
+    # Les cartes de synthèse et le graphique gardent une proposition par mode :
+    # celle dont le temps total est le plus court parmi les résultats disponibles.
+    # Les autres correspondances restent dans le sélecteur et le tableau complet.
     for mode in ('WALK','BIKE','CAR','TRANSIT','AIRPLANE'):
         candidates = [r for r in routes if r['mode']==mode]
         if candidates:
@@ -317,6 +343,8 @@ if selected:
             st.plotly_chart(chart, width='stretch', config={'displayModeBar':False})
             st.caption('Pour les transports publics, la proposition la plus rapide est représentée. L’avion, s’il apparaît, est simulé. Les valeurs indisponibles sont exclues du graphique.')
     with data_tab:
+        # Trois sorties complémentaires : CSV de synthèse, JSON du bundle complet
+        # (dont les tronçons et hypothèses), GeoJSON du seul trajet sélectionné.
         rows = [{'Trajet':r['label'], 'Durée totale':duration_text(r['elapsed_s']),
                  'Distance (km)':round(r['distance_m']/1000,1) if r['distance_m'] is not None else None,
                  'kg CO₂e / personne':round(r['carbon_kg'],3) if r.get('carbon_kg') is not None else None,
