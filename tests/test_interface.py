@@ -11,6 +11,9 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(len(app.exception),0)
         self.assertEqual(app.title[0].value,'Votre trajet, son impact.')
         self.assertEqual(len(app.metric),3)
+        self.assertEqual({r['mode'] for r in app.session_state['bundle']['routes']},{'WALK','BIKE','CAR','TRANSIT'})
+        self.assertEqual(len(app.session_state['bundle']['routes']),6)
+        self.assertEqual({x.label for x in app.sidebar.number_input},{'Latitude','Longitude','Stationnement à destination (min)'})
 
     def test_switch_recorded_example(self):
         app = AppTest.from_file(str(ROOT/'app.py'),default_timeout=30).run()

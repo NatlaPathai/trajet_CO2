@@ -1,7 +1,6 @@
 import unittest
 from pathlib import Path
-from ecotrajets import (HttpClient, ImpactClient, SourceError, decode_polyline,
-    german_airports, iso_time, normalize_transit, parse_gpx)
+from ecotrajets import ImpactClient, decode_polyline, iso_time, normalize_transit, parse_gpx
 
 
 class AdaptateurTests(unittest.TestCase):
@@ -54,18 +53,6 @@ class AdaptateurTests(unittest.TestCase):
         journey = {'legs': [{'mode': 'BUS', 'distance_m': 1250}, {'mode': 'UNKNOWN', 'distance_m': 10}]}
         impact.enrich(journey)
         self.assertIsNone(journey['carbon_kg'])
-
-    def test_airplane_uses_distance_band_not_1km_factor(self):
-        impact = ImpactClient(None)
-        impact.calls[(1, 500)] = 99
-        self.assertEqual(impact.estimate('AIRPLANE', 500100), 99)
-
-    def test_airports_filters_country_and_scheduled_service(self):
-        text = ('ident,name,type,iso_country,scheduled_service,iata_code,latitude_deg,longitude_deg\n'
-                'EDDB,Berlin,large_airport,DE,yes,BER,52.36,13.5\n'
-                'EDXX,Closed,medium_airport,DE,no,XXX,50,10\n'
-                'LFPG,Paris,large_airport,FR,yes,CDG,49,2\n')
-        self.assertEqual([a['iata'] for a in german_airports(text)], ['BER'])
 
 
 if __name__ == '__main__':

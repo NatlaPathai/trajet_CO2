@@ -1,40 +1,27 @@
-# EcoTrajets — application interactive
+# EcoTrajets — transports terrestres
 
-Application web locale, principalement en Python, pour comparer les trajets et
-leur empreinte climatique estimée. Première version centrée sur l’Allemagne.
+Application web locale en Python pour comparer **marche, vélo, voiture et
+transports publics** en Allemagne : durée estimée, tracé et kg CO₂e par personne.
 
-## Comprendre les sources et le code
-
-Le [guide du traitement des données](docs/TRAITEMENT_DONNEES.md) suit chaque
-source depuis sa collecte jusqu'à l'affichage et aux exports. Il identifie les
-fichiers et fonctions responsables, les transformations et les hypothèses.
-Les modules `ecotrajets.py`, `moteur.py`, `app.py` et `configurer.py` sont
-commentés en français pour accompagner la lecture.
+Le [guide du traitement des données](docs/TRAITEMENT_DONNEES.md) décrit les
+fichiers, sources et transformations. Le code est commenté en français.
 
 ## Démarrer sous Windows
 
-1. Télécharger ce dépôt via **Code → Download ZIP** sur
-   [GitHub](https://github.com/NatlaPathai/trajet_CO2), puis extraire entièrement
-   l’archive, ou le cloner avec Git.
-2. Si vous possédez déjà le fichier **`.env` du jalon 1**, le copier à côté de
-   `app.py`. Sinon, les paramètres pourront être saisis dans **Connexions**.
-   Un modèle vide est fourni dans `.env.example`.
-3. Double-cliquer sur **`lancer.bat`**. Le premier démarrage installe les bibliothèques
-   dans un environnement local `.venv` ; une connexion Internet est nécessaire.
-4. Si le navigateur ne s’ouvre pas, visiter **http://localhost:8501**.
-5. Garder le terminal ouvert pendant l’utilisation ; `Ctrl+C` arrête l’application.
+1. Télécharger le dépôt avec **Code → Download ZIP** sur
+   [GitHub](https://github.com/NatlaPathai/trajet_CO2) et extraire entièrement
+   l'archive dans un nouveau dossier, ou le cloner avec Git.
+2. Copier votre fichier `.env` existant à côté de `app.py`, si vous en avez un.
+   Sinon, renseigner les accès dans **Connexions**. `.env.example` est un modèle vide.
+3. Double-cliquer sur **`lancer.bat`** ; Internet est nécessaire à la première installation.
+4. Si le navigateur ne s'ouvre pas, visiter **http://localhost:8501**.
+5. Garder le terminal ouvert ; `Ctrl+C` arrête l'application.
 
-Le fichier `.env` et les clés ne sont jamais fournis dans le dépôt. Si vous
-préférez, vous pouvez saisir les paramètres dans le panneau **Connexions** de
-l’application : les champs de clés sont masqués, avec le contrôle d’affichage
-du navigateur. Laisser un champ de clé vide conserve la valeur déjà enregistrée.
-
-Prérequis : Python 3.11 ou plus récent ; version vérifiée ici : Python 3.12.
-Les versions des bibliothèques utilisées sont fixées dans `requirements.txt`.
+Les mêmes clés HeiGIT et Impact CO₂ restent utilisables. Ne pas publier `.env`.
+Dans Connexions, laisser un champ de clé vide conserve la valeur existante.
+Python 3.11 ou plus récent est requis ; vérification effectuée avec Python 3.12.
 
 ### Démarrage manuel
-
-Ouvrir un terminal dans le dossier contenant `app.py` :
 
 ```powershell
 py -m venv .venv
@@ -42,104 +29,75 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-L’application écoute uniquement sur la machine locale (`127.0.0.1`). Il n’y a
-pas de compte utilisateur ni de serveur public. Le code est publié sur
-[NatlaPathai/trajet_CO2](https://github.com/NatlaPathai/trajet_CO2).
+L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 
 ## Utilisation
 
-- Au démarrage, un **exemple enregistré** permet de découvrir l’interface sans
-  appeler les API de calcul. La carte charge toutefois son fond en ligne.
-- Trois exemples sont disponibles : Berlin–Hambourg, Berlin–Munich et Francfort–Cologne.
-- Choisir « Le départ » ou « L’arrivée », puis cliquer sur la carte. Les points
-  peuvent aussi être recherchés par nom/adresse ou saisis par coordonnées.
-- Régler la date, l’heure locale allemande et le nombre d’occupants de la voiture.
-- Dans « Durées et simulation aérienne », choisir les aéroports et les marges.
-- Cliquer sur **Comparer les trajets**. Changer un réglage seul ne relance pas les services.
-- Choisir le trajet à tracer, consulter ses étapes et télécharger les données.
+- Trois exemples enregistrés et datés : Berlin–Hambourg, Berlin–Munich, Francfort–Cologne.
+- Choisir départ/arrivée, puis cliquer sur la carte, rechercher une adresse
+  allemande ou saisir des coordonnées.
+- Régler date, heure locale allemande, occupation de la voiture et stationnement.
+- Cliquer sur **Comparer les trajets** : changer un réglage seul ne relance pas les calculs.
+- Sélectionner le tracé, consulter ses étapes et le graphique, exporter CSV, JSON ou GeoJSON.
 
-Une modification des paramètres n’altère pas silencieusement les résultats
-précédents : un message signale qu’une nouvelle comparaison est nécessaire.
-Les exemples sont datés ; ce ne sont pas des horaires actualisés au lancement.
-Leurs tracés sont limités à 24 points par tronçon pour alléger le dépôt ; les
-distances, durées et émissions calculées sont conservées. Le champ
-`geometry_simplified` identifie les géométries réduites. Les nouvelles recherches
-en ligne conservent la géométrie fournie par les services.
+Le démarrage utilise un exemple local sans appeler les API de calcul. Le fond
+de carte nécessite Internet. Les tracés d'exemple sont limités à 24 points par
+tronçon, signalés par `geometry_simplified` ; les valeurs calculées sont conservées.
+Les nouvelles recherches utilisent les géométries des fournisseurs.
 
-## Fonctionnalités de cette version
+## Sources et formats
 
-- Carte mondiale zoomable ; périmètre d’étude allemand et recherche d’adresses
-  filtrée sur l’Allemagne. Les clics manuels ne sont pas limités par une frontière
-  administrative : la disponibilité des fournisseurs détermine les résultats.
-- Calcul réel marche, vélo et voiture par openrouteservice, lu en **GPX/XML**.
-- Jusqu’à trois itinéraires de transports publics par Transitous, lus en **JSON**.
-- Aéroports issus d’OurAirports, lus en **CSV**.
-- Carbone obtenu avec l’API Impact CO₂, sans conversion géographique allemande.
-- Avion théorique, avec accès et sortie routiers réellement calculés, hypothèses
-  de durée réglables et émissions par tronçon.
-- Comparaison par mode, détail des étapes et graphique carbone.
-- Exports **CSV**, **JSON** complet et **GeoJSON** du trajet sélectionné.
-- Erreur isolée par fournisseur : un mode indisponible n’empêche pas les autres résultats.
-- Cache pour limiter les appels, clés dans `.env`, aucune clé dans les exports.
-
-## Ce que signifie « porte à porte » ici
-
-| Mode | Temps comptabilisé | Limites |
+| Source principale | Usage | Entrée |
 |---|---|---|
-| Marche / vélo | Temps de déplacement calculé | Sans pauses ni nuitées |
-| Voiture | Route + marge de stationnement choisie | Sans trafic temps réel |
-| Transports publics | Accès piéton, attente initiale, véhicules, correspondances, sortie piétonne | Dépend des horaires et de la couverture publiés |
-| Avion simulé | Accès routier + marge avant vol + vol théorique + sortie + transfert final | Aucun vol commercial ni horaire vérifié |
+| openrouteservice / HeiGIT | Parcours terrestres, distances et durées | GPX/XML |
+| Transitous | Horaires, correspondances et tracés des transports publics | JSON |
+| Impact CO₂ / ADEME | Émissions par mode et distance | JSON |
 
-L’avion utilise une distance orthodromique entre aéroports pour la simulation :
-`durée = distance / vitesse choisie + temps supplémentaire choisi`.
-Les valeurs initiales (650 km/h, 25 min supplémentaires, 90 min avant le vol,
-30 min à la sortie) sont **des hypothèses pédagogiques modifiables**, sans prétention
-à représenter une recommandation opérationnelle.
+Pelias/HeiGIT sert au géocodage et OpenStreetMap au fond de carte.
+**Trois sources principales sont conservées, avec deux familles d'entrée :
+GPX/XML et JSON.** Les exports CSV et GeoJSON ne sont pas des sources d'entrée.
+Si le cours exige trois formats d'entrée distincts, ce point reste à clarifier
+avec l'enseignant ; cette version ne prétend pas les fournir.
 
-Les coordonnées OurAirports peuvent pointer le centre d’une piste. L’application
-recherche alors un **arrêt aéroport proche via Transitous**, à moins de 6 km de
-l’aéroport, pour approximer son accès routier. Cet arrêt n’est pas garanti être
-la dépose exacte d’un terminal. Sa position, son identifiant et la méthode
-sont conservés dans le JSON. Aucun arrêt éloigné n’est accepté par simple homonymie.
-Si aucun accès exploitable n’est trouvé, la simulation devient indisponible.
+## Hypothèses
 
-## Méthode carbone
+- Marche/vélo : temps en mouvement, sans pauses ni nuitées.
+- Voiture : durée ORS + marge de stationnement, sans trafic temps réel.
+- Transports publics : marches, attente initiale et correspondances incluses.
+- Facteurs français Impact CO₂, sans correction allemande. ICE → TGV,
+  train régional → TER et S-Bahn → RER/Transilien sont des analogies pédagogiques.
+- Construction des véhicules incluse. Résultat automobile réparti entre 1 à 5 occupants.
+- Résultat carbone à 1 km multiplié par la distance exacte ; linéarité vérifiée au premier jalon.
+- Distances ferroviaires manquantes approximées depuis le tracé, méthode conservée.
+- Donnée inconnue = indisponible, jamais zéro par défaut. Les émissions de
+  l'attente et du stationnement restent hors périmètre.
 
-- Facteurs Impact CO₂ par analogie : ICE → TGV, trains longue distance → Intercités,
-  régional → TER, S-Bahn → RER/Transilien. **Aucune adaptation allemande.**
-- Construction des véhicules incluse et effets non-CO₂ de l’aviation conservés,
-  selon les paramètres du service.
-- Voiture : résultat pour un occupant divisé par le nombre choisi (1 à 5),
-  sans modifier les consommations selon le chargement.
-- La distance de chaque tronçon est utilisée ; les distances ferroviaires absentes
-  sont approximées à partir de la géométrie fournie.
-- Pour les modes terrestres, le résultat à 1 km est appliqué à la distance exacte.
-  Le jalon 1 a vérifié la linéarité à 100 km pour les catégories utilisées.
-- Pour l’avion, requête à la distance arrondie au kilomètre, afin de laisser le
-  fournisseur choisir la catégorie de distance. Aucune majoration additionnelle
-  n’est appliquée au résultat de l’API.
-- Transferts aéroport en voiture avec l’occupation choisie, sans retours à vide.
-- Émissions des bâtiments, de l’attente et du stationnement hors périmètre.
-- Donnée inconnue = indisponible ; jamais assimilée silencieusement à zéro.
+## Accès et cache
 
-## Accès aux sources
+Réutiliser la clé gratuite HeiGIT. Transitous nécessite un contact dans
+`APP_CONTACT`, envoyé dans `User-Agent`, et un projet libre/non commercial léger.
+Une clé gratuite Impact CO₂ est recommandée ; l'accès sans clé a fonctionné
+lors des validations initiales.
 
-- **HeiGIT** : réutiliser la clé gratuite du jalon 1. La recherche d’adresses
-  utilise le service Pelias du même fournisseur, sur son quota propre.
-- **Transitous** : contact requis dans `APP_CONTACT`, transmis dans `User-Agent`.
-  Petits projets non commerciaux et code libre ; publication avant usage public régulier.
-- **Impact CO₂** : essai sans clé possible à la date de validation. Une clé gratuite
-  reste recommandée pour pérenniser l’accès.
-- **OurAirports** : référentiel allemand enregistré le 19 novembre 2026 ; bouton
-  d’actualisation disponible dans Connexions.
+Une comparaison demande au maximum trois parcours ORS, une planification
+Transitous et les facteurs carbone nécessaires, moins le cache. Le géocodage
+a son propre formulaire et quota. Cache ORS/carbone/géocodage : 24 h ;
+correspondances : 5 minutes. Les clés ne sont pas exportées.
 
-Les comparaisons utilisent jusqu’à cinq requêtes routières ORS (trois modes +
-deux transferts aéroport), une planification Transitous, jusqu’à deux recherches
-d’arrêts aéroport et les demandes carbone nécessaires, moins les réponses en cache.
-La recherche d’adresses ne se lance qu’après validation explicite du formulaire.
+La carte est mondiale ; la recherche d'adresses est filtrée sur l'Allemagne.
+Les clics ne sont pas limités par une frontière administrative : les services
+déterminent la disponibilité des résultats.
 
-## Vérifier le projet
+## Structure et vérification
+
+| Fichier | Rôle |
+|---|---|
+| `app.py` | Interface, carte, graphique et téléchargements |
+| `moteur.py` | Assemblage, hypothèses et exports |
+| `ecotrajets.py` | Collecte, cache et harmonisation des réponses |
+| `exemples/` | Résultats terrestres historiques |
+| `tests/` | Contrôles des adaptateurs, du moteur et de l'interface |
+| `docs/` | Sources et guide pédagogique |
 
 Après installation des dépendances :
 
@@ -147,29 +105,6 @@ Après installation des dépendances :
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Les tests s’exécutent sans appel aux API de calcul. Voir `VALIDATION.md` pour
-les essais réels et les interactions vérifiées dans un navigateur.
-
-## Fichiers principaux
-
-| Fichier | Fonction |
-|---|---|
-| `app.py` | Interface Streamlit, carte Folium et graphique Plotly |
-| `moteur.py` | Comparaison, simulation, temps et exports |
-| `ecotrajets.py` | Adaptateurs HTTP, GPX, Transitous, Impact CO₂, OurAirports |
-| `exemples/` | Données réelles enregistrées pour la démonstration |
-| `tests/` | Tests des calculs, données manquantes et démarrage de l’interface |
-| `docs/` | Sources et éléments pour le rapport IOD |
-
-## Licences et publication
-
-Code fourni sous **licence MIT**. Les données, fonds de carte, bibliothèques et
-services gardent leurs propres licences et conditions. Les crédits sont visibles
-sur la carte et dans l’onglet « Méthode et sources ».
-
-Ne pas publier `.env`, `.cache/` ou `.venv/`. Ces fichiers sont exclus par
-`.gitignore`. Le code est publié sous licence libre dans ce dépôt ; les conditions
-propres aux services et aux données restent applicables.
-
-Cette version sert de base fonctionnelle à tester et à expliquer dans votre rapport.
-Elle n’est pas un service de réservation ni un calculateur carbone certifié.
+Voir [VALIDATION.md](VALIDATION.md). Code sous **licence MIT** ; les données et
+services conservent leurs conditions. `.env`, `.cache/` et `.venv/` sont ignorés
+par Git. Les résultats restent des estimations pédagogiques.

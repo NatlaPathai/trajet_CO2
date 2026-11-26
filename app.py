@@ -20,9 +20,9 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
 
-from ecotrajets import CARBON_NOTE, SCENARIOS, SourceError, iso_time, load_env, nearest_airports
+from ecotrajets import CARBON_NOTE, SCENARIOS, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
-    geojson_export, load_demo, local_airports, scenario_key, search_places, update_airports)
+    geojson_export, load_demo, scenario_key, search_places)
 
 ROOT = Path(__file__).resolve().parent
 BERLIN = ZoneInfo('Europe/Berlin')
@@ -55,12 +55,10 @@ def reset_points(index):
     st.session_state.last_map_click = None
 
 
-if 'points' not in st.session_state:
+# Réinitialiser les résultats si un navigateur conserve une ancienne session.
+if 'points' not in st.session_state or st.session_state.get('schema_version') != '0.3':
     reset_points(0)
-if 'airports' not in st.session_state:
-    # session_state conserve les données entre interactions d'une même session
-    # Streamlit. Ce n'est ni une base partagée ni un enregistrement définitif.
-    st.session_state.airports = local_airports(ROOT)
+    st.session_state.schema_version = '0.3'
 
 
 def carbon_text(value):
@@ -140,27 +138,9 @@ with st.sidebar:
     st.caption('Heure locale allemande · Europe/Berlin')
     occupants = st.slider('Personnes dans la voiture', 1, 5, 1)
 
-    with st.expander('Durées et simulation aérienne'):
+    with st.expander('Options de la voiture'):
         parking = st.number_input('Stationnement à destination (min)', 0, 120, 10, 5)
-        include_flight = st.checkbox('Inclure l’avion simulé', value=True)
-        airports = st.session_state.airports
-        from_candidates = nearest_airports(points['depart'], airports, len(airports))
-        to_candidates = nearest_airports(points['arrivee'], airports, len(airports))
-        # Un changement des points recalcule les candidats ; les choix ne sont pas réutilisés silencieusement.
-        loc_key = str(scenario_key(points))
-        origin = st.selectbox('Aéroport de départ', range(len(from_candidates)),
-            format_func=lambda i: f"{from_candidates[i]['iata']} · {from_candidates[i]['name']} ({from_candidates[i]['straight_distance_m']/1000:.0f} km à vol d’oiseau)",
-            key='airport_a_'+loc_key, disabled=not include_flight)
-        dest = st.selectbox('Aéroport d’arrivée', range(len(to_candidates)),
-            format_func=lambda i: f"{to_candidates[i]['iata']} · {to_candidates[i]['name']} ({to_candidates[i]['straight_distance_m']/1000:.0f} km à vol d’oiseau)",
-            key='airport_b_'+loc_key, disabled=not include_flight)
-        preflight = st.number_input('Marge avant le vol (min)', 0, 300, 90, 15)
-        exit_minutes = st.number_input('Sortie de l’aéroport (min)', 0, 180, 30, 5)
-        speed = st.number_input('Vitesse de vol supposée (km/h)', 100, 1000, 650, 50)
-        flight_fixed = st.number_input('Temps de vol supplémentaire (min)', 0, 120, 25, 5)
-        st.caption('Hypothèses pédagogiques réglables. Aucun horaire de vol réel. Les transferts sont calculés en voiture.')
-    options = Options(occupants, parking, include_flight, preflight, exit_minutes, speed, flight_fixed)
-    selected_airports = (from_candidates[origin], to_candidates[dest])
+    options = Options(occupants=occupants, parking_min=parking)
     calculate = st.button('Comparer les trajets', type='primary', width='stretch')
     st.caption('Les recherches partent uniquement après ce clic.')
 
@@ -181,15 +161,6 @@ with st.sidebar:
             else:
                 (ROOT/'.env').write_text('\n'.join(f'{k}={v}' for k,v in values.items())+'\n', encoding='utf-8')
                 st.success('Configuration enregistrée. Vous pouvez lancer une comparaison.')
-        if st.button('Actualiser les aéroports'):
-            try:
-                # Cette actualisation remplace la liste en mémoire de la session,
-                # pas le CSV d'exemple présent dans le dépôt.
-                st.session_state.airports = update_airports(ROOT)
-                st.success('Référentiel actualisé.')
-                st.rerun()
-            except (SourceError, ValueError) as exc:
-                st.error(str(exc))
 
 st.markdown('<div class="eyebrow">MOBILITÉ & CLIMAT · ALLEMAGNE</div>', unsafe_allow_html=True)
 st.title('Votre trajet, son impact.')
@@ -198,10 +169,10 @@ st.markdown('<p class="intro">Explorez les possibilités, comparez le temps néc
 if calculate:
     # Les calculs d'itinéraires partent seulement sur ce clic. Conserver le bundle
     # permet ensuite de changer l'affichage, le graphique ou l'export sans refaire
-    # la recherche. Le géocodage et l'actualisation ont leurs propres boutons.
+    # la recherche. Le géocodage a son propre bouton.
     with st.status('Comparaison en cours…', expanded=True) as status:
         try:
-            result = compare(ROOT, copy.deepcopy(points), departure, options, selected_airports, progress=status.write)
+            result = compare(ROOT, copy.deepcopy(points), departure, options, progress=status.write)
             st.session_state.bundle = result
             status.update(label='Comparaison terminée' if result['routes'] else 'Aucun trajet obtenu',
                           state='complete' if result['routes'] else 'error', expanded=False)
@@ -243,7 +214,7 @@ map_col, summary_col = st.columns([1.65, 1], gap='large')
 with map_col:
     # OpenStreetMap fournit uniquement le fond cartographique (tuiles chargées
     # par le navigateur). Les lignes des trajets viennent des géométries ORS ou
-    # Transitous, ou de la liaison théorique entre aéroports pour le vol simulé.
+    # Transitous. Le fond de carte ne calcule aucun itinéraire.
     fig = folium.Map(location=[51.1,10.4], zoom_start=6, tiles=None, control_scale=True)
     folium.TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                      attr='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
@@ -257,7 +228,7 @@ with map_col:
             coords = leg.get('geometry') or []
             if len(coords) >= 2:
                 folium.PolyLine(coords, color=COLORS.get(selected['mode'],'#3367aa'),
-                    weight=5, opacity=.85, dash_array='8 10' if leg['mode']=='AIRPLANE' else None,
+                    weight=5, opacity=.85,
                     tooltip=html.escape(NAMES.get(leg['mode'],leg['mode']))).add_to(fig)
     fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee')]
     fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
@@ -284,14 +255,14 @@ with summary_col:
     # Les cartes de synthèse et le graphique gardent une proposition par mode :
     # celle dont le temps total est le plus court parmi les résultats disponibles.
     # Les autres correspondances restent dans le sélecteur et le tableau complet.
-    for mode in ('WALK','BIKE','CAR','TRANSIT','AIRPLANE'):
+    for mode in ('WALK','BIKE','CAR','TRANSIT'):
         candidates = [r for r in routes if r['mode']==mode]
         if candidates:
             representatives.append(min(candidates,key=lambda r:r['elapsed_s']))
     for route in representatives:
         value = carbon_text(route.get('carbon_kg'))
         km = 'Distance indisponible' if route.get('distance_m') is None else f"{route['distance_m']/1000:.0f} km"
-        label = NAMES[route['mode']] + (' · théorique' if route['simulated'] else '')
+        label = NAMES[route['mode']]
         extra = ' · temps en mouvement' if route['mode'] in ('WALK','BIKE') else ''
         st.markdown(f'''<div class="routebox" style="border-left-color:{COLORS[route['mode']]}"><strong>{html.escape(label)}</strong><small> · {km}{extra}</small><div class="metricline"><span>{duration_text(route['elapsed_s'])}</span><span style="font-size:1.05rem">{value}</span></div></div>''', unsafe_allow_html=True)
     if not representatives:
@@ -306,8 +277,6 @@ if selected:
     a.metric('Durée totale estimée', duration_text(selected['elapsed_s']))
     b.metric('Émissions par personne', carbon_text(selected.get('carbon_kg')))
     c.metric('Distance estimée', f"{selected['distance_m']/1000:.1f} km" if selected.get('distance_m') is not None else 'Indisponible')
-    if selected['simulated']:
-        st.warning('Simulation aérienne : ni l’existence de la liaison ni les horaires ne sont vérifiés. Les transferts aéroport sont inclus.')
     detail_tab, chart_tab, data_tab, method_tab = st.tabs(['Étapes du trajet', 'Comparer les émissions', 'Tableau et exports', 'Méthode et sources'])
     with detail_tab:
         if selected.get('initial_wait_s',0):
@@ -341,14 +310,13 @@ if selected:
                 plot_bgcolor='rgba(0,0,0,0)', xaxis_title='kg CO₂e par personne', yaxis=dict(autorange='reversed'),
                 font=dict(family='Arial',color='#173f35'), showlegend=False)
             st.plotly_chart(chart, width='stretch', config={'displayModeBar':False})
-            st.caption('Pour les transports publics, la proposition la plus rapide est représentée. L’avion, s’il apparaît, est simulé. Les valeurs indisponibles sont exclues du graphique.')
+            st.caption('Pour les transports publics, la proposition la plus rapide est représentée. Les valeurs indisponibles sont exclues du graphique.')
     with data_tab:
         # Trois sorties complémentaires : CSV de synthèse, JSON du bundle complet
         # (dont les tronçons et hypothèses), GeoJSON du seul trajet sélectionné.
         rows = [{'Trajet':r['label'], 'Durée totale':duration_text(r['elapsed_s']),
                  'Distance (km)':round(r['distance_m']/1000,1) if r['distance_m'] is not None else None,
-                 'kg CO₂e / personne':round(r['carbon_kg'],3) if r.get('carbon_kg') is not None else None,
-                 'Simulation':r['simulated']} for r in routes]
+                 'kg CO₂e / personne':round(r['carbon_kg'],3) if r.get('carbon_kg') is not None else None} for r in routes]
         st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
         e1,e2,e3 = st.columns(3)
         e1.download_button('Exporter le tableau CSV', csv_export(bundle).encode('utf-8'), 'ecotrajets-comparaison.csv', 'text/csv', width='stretch')
@@ -357,15 +325,13 @@ if selected:
     with method_tab:
         st.markdown('''**Un même point de départ, une même destination.** Les routes sont calculées par openrouteservice ; les transports publics par Transitous. Les géométries ferroviaires servent à estimer les distances lorsqu’elles ne sont pas fournies directement.
 
-**Carbone.** Les émissions proviennent d’Impact CO₂ / ADEME et sont exprimées en kg CO₂e par personne. Les catégories françaises sont utilisées par analogie : ICE → TGV, trains régionaux → TER, S-Bahn → RER/Transilien. Aucune conversion allemande n’est appliquée. La construction des véhicules et les effets non-CO₂ de l’avion sont inclus selon les données du service.
+**Carbone.** Les émissions proviennent d’Impact CO₂ / ADEME et sont exprimées en kg CO₂e par personne. Les catégories françaises sont utilisées par analogie : ICE → TGV, trains régionaux → TER, S-Bahn → RER/Transilien. Aucune conversion allemande n’est appliquée. La construction des véhicules est incluse selon les données du service.
 
-**Temps.** Transports publics : marche, attentes et correspondances incluses. Voiture : marge de stationnement réglable, trafic en temps réel exclu. Marche et vélo : temps de déplacement continu, sans pauses ni nuitées. Avion : durée théorique et marges réglables, sans horaire commercial. Les émissions des marges de stationnement et d’attente sont hors périmètre.
-
-**Aéroports.** Les candidats proviennent d’OurAirports ; leur classement à vol d’oiseau ne garantit pas une desserte ni une liaison entre deux aéroports. Les accès sont calculés en voiture avec l’occupation choisie, sans retours à vide.
+**Temps.** Transports publics : marche, attentes et correspondances incluses. Voiture : marge de stationnement réglable, trafic en temps réel exclu. Marche et vélo : temps de déplacement continu, sans pauses ni nuitées. Les émissions des marges de stationnement et d’attente sont hors périmètre.
 
 **Données absentes.** Une distance ou une catégorie inconnue reste indisponible ; elle n’est pas remplacée par zéro.
 
-[openrouteservice / HeiGIT](https://openrouteservice.org/) · [Transitous et licences de ses sources](https://transitous.org/sources/) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [Impact CO₂ / ADEME](https://impactco2.fr/) · [OurAirports](https://ourairports.com/data/)
+[openrouteservice / HeiGIT](https://openrouteservice.org/) · [Transitous et licences de ses sources](https://transitous.org/sources/) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [Impact CO₂ / ADEME](https://impactco2.fr/)
 
 Code de l’application sous licence MIT. Les données conservent leurs propres conditions. L’utilisation régulière de Transitous nécessite la publication du code sous licence libre.''')
         st.json(bundle['options'], expanded=False)

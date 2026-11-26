@@ -1,235 +1,135 @@
-# Comment les sources sont traitées et utilisées
+# Traitement et utilisation des données
 
-Ce guide décrit le fonctionnement effectif de la version Python publiée.
-Les commentaires du code expliquent les mêmes étapes près des instructions concernées.
+Version 0.3 : marche, vélo, voiture et transports publics. Les commentaires
+en français dans le code accompagnent ce guide.
 
-## 1. Où lire le code ?
+## Fichiers
 
-| Fichier | Rôle | Fonctions à lire en priorité |
-|---|---|---|
-| [`ecotrajets.py`](../ecotrajets.py) | Accès HTTP, cache, lecture des formats et harmonisation des données principales | `HttpClient.request`, `fetch_ors`, `parse_gpx`, `fetch_transit`, `normalize_transit`, `ImpactClient`, `german_airports` |
-| [`moteur.py`](../moteur.py) | Collectes complémentaires, croisement des sources, hypothèses, comparaison et exports | `search_places`, `local_airports`, `update_airports`, `airport_access_point`, `compare`, `roadside`, `flight_route` |
-| [`app.py`](../app.py) | Saisie des points, déclenchement des recherches, carte, tableau, graphique et téléchargements | `reset_points`, bloc `if calculate`, blocs carte et exports |
-| [`configurer.py`](../configurer.py) | Saisie des paramètres d'accès, conservés dans `.env` | Bloc principal avec `getpass` et écriture de `.env` |
-| [`exemples/`](../exemples/) | Instantanés de données réelles pour ouvrir une démonstration sans nouveau calcul API | `aeroports_allemands.csv`, `comparaison_reference.json`, `bilan_reference.json` |
-| [`tests/`](../tests/) | Vérification de la lecture, des unités, des correspondances et de l'assemblage | `test_adaptateurs.py`, `test_moteur.py`, `test_interface.py` |
+| Fichier | Fonctions importantes |
+|---|---|
+| [`ecotrajets.py`](../ecotrajets.py) | `HttpClient`, `fetch_ors`, `parse_gpx`, `fetch_transit`, `normalize_transit`, `ImpactClient` |
+| [`moteur.py`](../moteur.py) | `search_places`, `compare`, `roadside`, `public_transport`, `load_demo`, `csv_export`, `geojson_export` |
+| [`app.py`](../app.py) | Saisie, déclenchement des calculs, état de session, carte, tableau et graphique |
+| [`configurer.py`](../configurer.py) | Saisie locale des clés et du contact |
+| [`exemples/`](../exemples/) | Instantanés terrestres pour la démonstration |
+| [`tests/`](../tests/) | Vérifications des transformations et de l'interface |
 
 ```mermaid
 flowchart TD
-    U[Points, date et options saisis] --> M[moteur.py : compare]
+    U[Points, date et options] --> M[moteur.py : compare]
     M --> C[ecotrajets.py : collecte et harmonisation]
     O[openrouteservice : GPX/XML] --> C
     T[Transitous : JSON] --> C
     I[Impact CO2 : JSON] --> C
-    A[OurAirports : CSV] --> P[moteur.py : aéroports et accès]
-    P --> M
-    C --> R[Trajets et tronçons au format commun]
-    R --> H[moteur.py : hypothèses et assemblage]
-    H --> V[app.py : carte, tableau et graphique]
+    C --> R[Trajets et tronçons communs]
+    R --> H[moteur.py : occupation et stationnement]
+    H --> V[app.py : carte et résultats]
+    F[OpenStreetMap : fond] --> V
     V --> E[Exports CSV, JSON et GeoJSON]
-    F[OpenStreetMap : fond de carte] --> V
 ```
 
-Pelias/HeiGIT fournit en complément les coordonnées d'un lieu recherché.
-Transitous fournit aussi des arrêts proches des aéroports, utilisés pour estimer les accès.
-Le fond OpenStreetMap est affiché dans le navigateur : il ne calcule pas les trajets.
+## openrouteservice
 
-## 2. openrouteservice : calculer les parcours terrestres
+`fetch_ors()` choisit le profil marche, vélo ou voiture. Il envoie les paramètres
+par POST en JSON, mais demande une **réponse GPX/XML native**.
+`parse_gpx()` lit les points `rtept` et les totaux de `rte`, en vérifiant XML,
+coordonnées et valeurs. Il évite d'ajouter une seconde fois les données des points
+aux totaux de route.
 
-**Collecte :** `ecotrajets.fetch_ors()` choisit le profil `foot-walking`,
-`cycling-regular` ou `driving-car`. Il envoie les deux points par POST en JSON,
-mais demande une **réponse GPX/XML**. Le format des paramètres envoyés et celui
-des données reçues peuvent donc être différents.
+Le résultat contient `source`, `mode`, `distance_m`, `duration_s` et `geometry`.
+Le carbone reste initialement inconnu. En interne, les coordonnées sont latitude
+puis longitude ; ORS et GeoJSON attendent l'ordre inverse, converti explicitement.
 
-**Transformation :** `parse_gpx()` lit les points `rtept` du tracé, puis les
-extensions de la route `rte` pour la distance et la durée totales. Il vérifie
-que le XML est lisible, les coordonnées valides et les totaux disponibles.
-Il n'additionne pas les extensions des points aux totaux de route.
+## Transitous
 
-**Utilisation :** le dictionnaire obtenu contient `mode`, `distance_m`,
-`duration_s`, `geometry` et `source`. `moteur.compare()` le fait enrichir en
-carbone, puis `roadside()` ajoute l'occupation et la marge de stationnement.
-Le tracé sert à la carte et à l'export GeoJSON.
+`fetch_transit()` interroge MOTIS avec les points et une date munie de son
+fuseau. Les accès/sorties se font à pied et les modes demandés sont terrestres.
+Jusqu'à trois propositions sont exploitées.
 
-**Attention à l'ordre :** l'application conserve latitude puis longitude ;
-les requêtes ORS et les exports GeoJSON utilisent longitude puis latitude.
+`normalize_transit()` :
 
-## 3. Transitous : obtenir des horaires et correspondances
+1. Écarte les propositions comportant un tronçon annulé.
+2. Renomme les champs et explicite les unités.
+3. Décode les polylines avec la précision du fournisseur.
+4. Utilise la distance fournie ou approxime la longueur du tracé avec `path_distance()`.
+5. Conserve `distance_method` et laisse `None` si ni distance ni tracé ne sont disponibles.
+6. Distingue voyage, attente initiale et attentes aux correspondances.
 
-**Collecte :** `fetch_transit()` envoie les points et une heure avec fuseau
-à l'API MOTIS de Transitous. Les accès et sorties se font à pied. Le programme
-ne demande pas d'itinéraire direct sans transport public et exploite au plus
-trois propositions renvoyées.
+`public_transport()` prépare l'affichage. Le temps total comparé inclut
+l'attente depuis l'heure demandée. Les tronçons alimentent carte, étapes et carbone.
 
-**Transformation :** `normalize_transit()` parcourt chaque proposition et ses
-tronçons (`legs`) :
+## Impact CO2
 
-1. Écarter une proposition si un tronçon est signalé annulé.
-2. Renommer les champs : `startTime` devient `start`, `legGeometry` devient
-   `geometry`, les unités sont explicitées par `distance_m` et `duration_s`.
-3. Décoder le tracé compact avec `decode_polyline()` et la précision indiquée.
-4. Utiliser la distance fournie lorsqu'elle existe. Sinon, additionner les
-   distances entre points successifs du tracé avec `path_distance()`.
-5. Conserver `distance_method` pour signaler une approximation. Sans distance
-   ni tracé exploitable, conserver `None` plutôt qu'inventer un nombre.
-6. Séparer attente initiale, durée du voyage et attentes aux correspondances.
+`MODE_IDS` rapproche les modes des catégories : marche → 30, vélo → 7,
+voiture → 4, grande vitesse → 2, régional → 15, bus → 9, etc.
+ICE → catégorie TGV et S-Bahn → catégorie RER sont des analogies pédagogiques,
+sans validation de facteurs spécifiques à l'Allemagne.
 
-**Utilisation :** chaque tronçon reçoit ensuite une estimation carbone.
-`public_transport()` prépare le résultat pour la comparaison et l'affichage.
-Le temps total comparé inclut l'attente entre l'heure demandée et le premier départ.
-Les lignes, horaires, marches et correspondances alimentent le détail du trajet.
+`ImpactClient.estimate()` convertit les mètres en kilomètres, demande l'impact
+pour **1 km**, puis le multiplie par la distance exacte. La linéarité à 100 km
+a été vérifiée au premier jalon. La construction est incluse et la voiture
+est demandée pour un occupant (`occupencyRate=1`, orthographe de l'API).
 
-## 4. Impact CO2 : associer une empreinte à chaque distance
+`enrich()` complète les émissions des trajets ou tronçons et n'affiche un total
+que si chaque contribution est calculable. `roadside()` répartit ensuite le
+résultat automobile entre les occupants choisis. Un zéro pour la marche est
+celui du périmètre du fournisseur, pas l'affirmation d'un cycle de vie sans impact.
 
-**Rapprochement des catégories :** la table `MODE_IDS` d'`ecotrajets.py` relie
-les modes internes aux identifiants du service : marche → 30, vélo → 7,
-voiture → 4, train à grande vitesse → 2, régional → 15, bus → 9, etc.
-ICE → catégorie TGV ou S-Bahn → catégorie RER sont des analogies pédagogiques,
-pas des facteurs allemands validés.
+## Géocodage et fond de carte
 
-**Collecte et calcul :** `ImpactClient.estimate()` convertit les mètres en
-kilomètres et interroge l'API :
+`search_places()` interroge Pelias/HeiGIT, filtre sur l'Allemagne et réduit les
+résultats à `nom`, `lat`, `lon`. Cela prépare un point, sans calculer son trajet.
+Folium dessine les points et tracés ; le navigateur charge les tuiles
+OpenStreetMap, qui ne fournissent pas ici les distances ni les émissions.
 
-- Pour un mode terrestre, demander l'impact à **1 km**, puis le multiplier par
-  la distance exacte. La linéarité à 100 km a été contrôlée au premier jalon.
-- Pour l'avion, demander directement la distance arrondie au kilomètre : cela
-  laisse le fournisseur appliquer ses catégories de longueur de vol.
-- Inclure la construction (`includeConstruction=1`), conserver les effets
-  non-CO2 de l'avion (`ignoreRadiativeForcing=0`) et calculer la voiture pour
-  un occupant (`occupencyRate=1`, orthographe du paramètre fournisseur).
+## Croisement et hypothèses
 
-**Assemblage :** `ImpactClient.enrich()` ajoute `carbon_kg` aux tronçons et
-au trajet. Si un tronçon est inconnu, le total reste indisponible : une somme
-partielle ne serait pas une empreinte complète. `roadside()` et `flight_route()`
-répartissent l'estimation automobile entre les occupants choisis.
+`compare()` valide la demande, prépare les clients, demande les trois modes
+ORS puis les correspondances Transitous. Chaque trajet est enrichi avec
+Impact CO₂. Exemple : **marche → train → marche**, avec une estimation carbone
+pour la distance de chaque tronçon, comparée au parcours automobile ORS.
 
-Aucune conversion France–Allemagne n'est appliquée. Le graphique et les exports
-conservent cette limite. Un zéro renvoyé pour la marche vaut dans le périmètre
-du service, pas comme affirmation d'un impact nul sur tout le cycle de vie.
+`Options` conserve seulement occupation et stationnement. Ces hypothèses
+proviennent de l'utilisateur, pas des API. Le stationnement ajoute du temps ;
+ses émissions sont hors périmètre du calcul de déplacement. Marche/vélo
+restent des durées en mouvement sans pauses ni nuitées.
 
-## 5. OurAirports : choisir les aéroports du scénario aérien
+Une erreur d'un fournisseur est conservée sans effacer les autres résultats.
+Les valeurs inconnues restent indisponibles plutôt que remplacées par zéro.
 
-**Au démarrage :** `moteur.local_airports()` lit le sous-ensemble CSV déjà
-enregistré dans `exemples/aeroports_allemands.csv` et convertit les coordonnées
-en nombres. Il n'appelle pas de service externe.
+## Modèle commun, affichage et exports
 
-**Au clic sur « Actualiser les aéroports » :** `update_airports()` télécharge
-le CSV mondial, éventuellement depuis un cache de moins de 24 h.
-`ecotrajets.german_airports()` vérifie les colonnes et retient les aéroports :
+Les dictionnaires Python contiennent `mode`, `distance_m`, `geometry`,
+`elapsed_s` (temps total comparé), `initial_wait_s`, `carbon_kg`, `legs`,
+`source` et `distance_method`. Le bundle de schéma `0.3` conserve aussi demande,
+hypothèses, date et erreurs. Les unités internes sont mètres, secondes et kg CO₂e/personne.
 
-- situés en Allemagne (`iso_country=DE`) ;
-- avec desserte régulière déclarée (`scheduled_service=yes`) ;
-- avec un code IATA et un type `large_airport` ou `medium_airport`.
+`app.py` conserve le bundle dans `st.session_state`. La synthèse et le graphique
+retiennent la proposition la plus rapide de chaque mode ; les autres restent
+accessibles dans le tableau et le sélecteur.
 
-Les colonnes sont réduites à `ident`, `iata`, `name`, `lat`, `lon`,
-`municipality`. Les identifiants et les coordonnées permettent de rapprocher
-les aéroports des autres données.
+`csv_export()` produit un tableau par trajet ; l'interface exporte le JSON
+complet ; `geojson_export()` fournit les géométries avec provenance. Les étapes
+sans tracé, comme le stationnement, n'apparaissent pas dans le GeoJSON.
 
-**Utilisation :** `nearest_airports()` classe les candidats à vol d'oiseau
-par rapport aux points saisis. L'utilisateur choisit ensuite les aéroports.
-Le classement ne garantit ni meilleur accès routier ni existence d'un vol direct.
-La liste actualisée reste en mémoire dans `st.session_state` ; le CSV d'exemple
-du dépôt n'est pas réécrit.
+## Conservation et formats
 
-## 6. Géocodage et accès aux aéroports
+- `.env` : clés/contact, local et ignoré par Git.
+- `.cache/*.bin` : réponses HTTP brutes, réutilisables selon leur âge.
+- `st.session_state` : points, choix et résultats pendant la session.
+- `exemples/*.json` : instantanés datés avec `snapshot=True`.
+- Téléchargements : résultats exportés explicitement par l'utilisateur.
 
-`moteur.search_places()` interroge Pelias, hébergé par HeiGIT, avec la clé ORS.
-Il filtre la recherche sur l'Allemagne et transforme chaque résultat en
-`nom`, `lat`, `lon`. Le formulaire permet de choisir le candidat à utiliser.
+Le cache est réutilisé 5 minutes pour les correspondances, 24 h pour ORS,
+carbone et géocodage. Le hachage URL/corps nomme les fichiers sans chiffrer
+les réponses ; les caches périmés ne sont pas tous supprimés automatiquement.
+Les exemples ont des tracés allégés identifiés par `geometry_simplified`, avec
+les valeurs calculées d'origine conservées.
 
-`airport_access_point()` traite un autre problème : le point OurAirports peut
-se situer au milieu d'une piste. La fonction recherche un arrêt Transitous avec
-« Flughafen » et le code IATA. Elle garde les candidats allemands dont le nom
-évoque un aéroport et situés à moins de 6 km du point OurAirports, puis prend
-le premier dans l'ordre du fournisseur. Il s'agit d'un accès approximatif,
-pas d'une garantie de dépose exacte au terminal.
+Trois sources principales restent croisées, avec **deux familles d'entrée :
+GPX/XML et JSON**. Les exports CSV/GeoJSON ne constituent pas des sources.
+Une troisième famille d'entrée n'est pas revendiquée. L'interopérabilité repose
+sur l'harmonisation et le croisement des parcours, distances, horaires et facteurs carbone.
 
-Le nom, la position, l'identifiant d'arrêt et la méthode sont conservés dans
-le résultat aérien. ORS calcule les routes vers/depuis ces points d'accès.
-
-## 7. Comment les données sont croisées
-
-`moteur.compare()` est le point d'entrée principal. Il reçoit la demande,
-prépare les clients, calcule les trois parcours terrestres, récupère les
-correspondances, demande les émissions et, si souhaité, construit le scénario aérien.
-
-Un exemple de croisement est :
-
-**Point choisi → marche Transitous → train Transitous → marche Transitous
-→ destination**, avec **une estimation Impact CO2 pour chaque tronçon**.
-
-Le scénario aérien utilise :
-
-**aéroports CSV → arrêts d'accès Transitous → routes ORS → vol théorique
-→ émissions Impact CO2 → total des cinq étapes**.
-
-`flight_route()` additionne deux transferts routiers, une marge avant vol,
-un temps de vol théorique et une marge à l'arrivée. La durée du vol vaut
-distance/vitesse choisie + temps supplémentaire choisi. **Aucune API de vols
-commerciaux ni d'horaires aériens n'est interrogée.**
-
-Les marges proviennent de `Options`, donc de l'utilisateur : elles sont
-différentes des durées calculées par les fournisseurs. Les attentes et le
-stationnement ont un carbone de déplacement fixé à zéro dans ce modèle car
-leurs émissions sont hors périmètre, pas parce qu'elles seraient réellement nulles.
-
-## 8. Le modèle commun et sa diffusion
-
-Les trajets sont des dictionnaires Python, et non des lignes fusionnées dans
-une base de données. Les champs utiles sont notamment :
-
-| Champ | Sens |
-|---|---|
-| `mode` | Catégorie commune de transport |
-| `distance_m` | Distance en mètres ; éventuellement approximée ou indisponible |
-| `geometry` | Suite de points latitude/longitude |
-| `elapsed_s` | Temps total utilisé pour comparer les résultats finaux |
-| `initial_wait_s` | Attente avant le premier départ de transport public |
-| `carbon_kg` | Estimation en kg CO2e par personne ; `None` si indisponible |
-| `legs` | Tronçons et détail de leur contribution |
-| `source`, `distance_method` | Provenance et méthode de distance |
-| `simulated` | Indique un scénario aérien théorique |
-
-Le bundle regroupe aussi la demande, les hypothèses, la date de calcul et les
-erreurs. `app.py` le conserve dans `st.session_state` et l'utilise pour :
-
-- tracer le trajet sélectionné sur le fond OpenStreetMap ;
-- afficher les durées, émissions et étapes ;
-- retenir la proposition la plus rapide par mode dans les cartes de synthèse
-  et le graphique ; les autres restent accessibles dans le tableau/sélecteur ;
-- exporter un CSV de synthèse, un JSON complet ou un GeoJSON par tronçon.
-
-Le JSON complet est produit dans `app.py`. Les deux autres formats sont
-préparés par `csv_export()` et `geojson_export()` dans `moteur.py`.
-
-## 9. Où les données sont-elles conservées ?
-
-| Emplacement | Contenu | Durée/usage |
-|---|---|---|
-| `.env` | Clés et contact d'accès | Local, ignoré par Git ; pas de données de trajet |
-| `.cache/*.bin` | Réponses HTTP brutes | Réutilisation selon le TTL, sans base de données |
-| `st.session_state` | Points, résultats, choix et liste d'aéroports | Mémoire de la session Streamlit |
-| `exemples/*.json` et CSV | Instantanés historiques distribués | Démonstration, sans actualisation automatique |
-| Fichiers téléchargés par l'utilisateur | Résultats sélectionnés pour export | Selon le choix de l'utilisateur |
-
-Le cache est réutilisé 5 minutes pour les correspondances, et 24 h pour les
-routes ORS, les données carbone, les géocodages et le téléchargement d'aéroports.
-Les appels sont identifiés par un hachage de l'URL et du corps de requête ;
-ce n'est pas un chiffrement des réponses. Les fichiers périmés ne sont pas tous
-supprimés automatiquement. `.cache/` est exclu du dépôt.
-
-Un exemple enregistré est signalé par `snapshot=True`. Ses tracés peuvent
-être simplifiés (`geometry_simplified=True`) alors que les distances et autres
-valeurs calculées d'origine sont conservées. Il ne s'agit pas d'une nouvelle
-réponse fournisseur au moment où l'application est ouverte.
-
-## 10. Ce qui démontre l'interopérabilité
-
-Le projet rapproche des formats GPX/XML, JSON et CSV ; harmonise unités,
-coordonnées, horaires et modes ; associe distances et catégories carbone ;
-relie aéroports, arrêts et parcours ; puis remet ces données à disposition
-dans un résultat commun, documenté et exportable.
-
-Les liens vers les producteurs et conditions se trouvent dans
-[`SOURCES.md`](SOURCES.md). Les contrôles déjà effectués sont décrits dans
-[`VALIDATION.md`](../VALIDATION.md).
+Voir [`SOURCES.md`](SOURCES.md) pour les références et conditions, et
+[`VALIDATION.md`](../VALIDATION.md) pour les contrôles.

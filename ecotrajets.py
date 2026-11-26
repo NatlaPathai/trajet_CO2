@@ -1,7 +1,7 @@
 """Collecter et harmoniser les réponses des fournisseurs de données.
 
 Ce fichier ne dessine pas la carte : il transforme les formats externes
-(GPX/XML, JSON, CSV) en dictionnaires Python utilisables par moteur.py.
+(GPX/XML, JSON) en dictionnaires Python utilisables par moteur.py.
 
 Conventions internes : distances en mètres, durées en secondes, émissions
 en kg CO2e par personne et coordonnées [latitude, longitude].
@@ -9,9 +9,7 @@ Un résultat inconnu reste None, pour ne pas le confondre avec un vrai zéro.
 """
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 import math
 import os
@@ -24,13 +22,12 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree as ET
 
-VERSION = '0.2.0'
-# Adresses des quatre services de collecte principaux. Pelias (recherche de
-# lieux) et la recherche d'arrêts Transitous sont appelés dans moteur.py.
+VERSION = '0.3.0'
+# Adresses des trois services de collecte principaux. Le géocodage Pelias
+# (recherche de lieux) est appelé en complément dans moteur.py.
 ORS_URL = 'https://api.heigit.org/openrouteservice/v2/directions'
 TRANSIT_URL = 'https://api.transitous.org/api/v6/plan'
 IMPACT_URL = 'https://impactco2.fr/api/v1/transport'
-AIRPORT_URL = 'https://davidmegginson.github.io/ourairports-data/airports.csv'
 CARBON_NOTE = 'Facteurs Impact CO₂ non adaptés spécifiquement à l’Allemagne ; aucune correction géographique.'
 # Correspondance sémantique : mode utilisé dans notre modèle -> identifiant
 # compris par Impact CO2. HIGHSPEED_RAIL -> 2 signifie « utiliser la catégorie
@@ -39,7 +36,7 @@ MODE_IDS = {
     'WALK': 30, 'BIKE': 7, 'CAR': 4, 'HIGHSPEED_RAIL': 2,
     'LONG_DISTANCE': 3, 'NIGHT_RAIL': 3, 'REGIONAL_RAIL': 15,
     'REGIONAL_FAST_RAIL': 15, 'SUBURBAN': 14, 'SUBWAY': 11,
-    'TRAM': 10, 'BUS': 9, 'COACH': 6, 'AIRPLANE': 1,
+    'TRAM': 10, 'BUS': 9, 'COACH': 6,
 }
 # Points publics de démonstration ; ce ne sont pas des données renvoyées par API.
 SCENARIOS = [
@@ -89,8 +86,8 @@ def iso_time(value: str) -> datetime:
 def haversine(a, b) -> float:
     """Distance à vol d'oiseau, en mètres, entre deux couples (latitude, longitude).
 
-    Sert à classer les aéroports, à mesurer les segments des tracés et à simuler
-    la distance aérienne ; ne remplace pas un calcul routier ou ferroviaire.
+    Sert à mesurer les segments des tracés et à valider la séparation des points ;
+    ne remplace pas un calcul routier ou ferroviaire.
     """
     la, lo, lb, lob = map(math.radians, (a[0], a[1], b[0], b[1]))
     v = math.sin((lb-la)/2)**2 + math.cos(la)*math.cos(lb)*math.sin((lob-lo)/2)**2
@@ -340,19 +337,18 @@ class ImpactClient:
         km = nonnegative(distance_m, 'Distance') / 1000
         if km == 0:
             return 0.0
-        # L'API documente des km entiers. Pour les modes terrestres, un facteur
-        # obtenu à 1 km est appliqué à la distance exacte (linéarité vérifiée).
-        # Pour l'avion, interroger la distance arrondie : classes court/long courrier.
-        request_km = max(1, int(km + 0.5)) if mode == 'AIRPLANE' else 1
+        # L'API documente des km entiers. Un facteur obtenu à 1 km est appliqué
+        # à la distance terrestre exacte (linéarité vérifiée au premier jalon).
+        request_km = 1
         # Petit cache en mémoire pour ne pas redemander le même facteur pour
         # plusieurs tronçons ; HttpClient fournit aussi un cache sur disque.
         signature = (transport, request_km)
         if signature not in self.calls:
             # displayAll évite que l'API masque un mode sur une courte distance.
-            # Construction incluse, effets non-CO2 de l'avion conservés, calcul
-            # voiture pour un occupant. moteur.py ajuste ensuite l'occupation.
+            # Construction incluse, calcul voiture pour un occupant.
+            # moteur.py ajuste ensuite la répartition entre les personnes.
             params = {'km': request_km, 'transports': transport, 'displayAll': 1,
-                      'includeConstruction': 1, 'ignoreRadiativeForcing': 0, 'occupencyRate': 1}
+                      'includeConstruction': 1, 'occupencyRate': 1}
             data = json.loads(self.http.request(IMPACT_URL, params=params,
                 token=f'Bearer {self.key}' if self.key else '', ttl=86400))
             if data.get('warning'):
@@ -362,7 +358,7 @@ class ImpactClient:
                 raise SourceError(f'Impact CO₂ ne fournit pas le mode demandé ({transport}).')
             self.calls[signature] = nonnegative(matches[0]['value'], 'Émissions')
         result = self.calls[signature]
-        return result if mode == 'AIRPLANE' else result * km
+        return result * km
 
     def enrich(self, journey: dict):
         """Ajouter le carbone au dictionnaire reçu, en le modifiant sur place.
@@ -379,37 +375,6 @@ class ImpactClient:
         else:
             journey['carbon_kg'] = self.estimate(journey['mode'], journey['distance_m'])
         journey['carbon_note'] = CARBON_NOTE
-
-
-def german_airports(csv_text: str) -> list[dict]:
-    """Lire le CSV OurAirports et conserver les aéroports allemands pertinents.
-
-    Les nombres du CSV sont initialement du texte : convertir lat/lon en float.
-    scheduled_service='yes' indique une desserte déclarée dans le référentiel,
-    pas l'existence d'un vol entre les deux aéroports à une date précise.
-    """
-    reader = csv.DictReader(io.StringIO(csv_text.lstrip('\ufeff')))
-    required = {'iso_country', 'scheduled_service', 'type', 'iata_code', 'latitude_deg', 'longitude_deg', 'name', 'ident'}
-    if not required.issubset(reader.fieldnames or []):
-        raise ValueError('Colonnes OurAirports manquantes')
-    rows = []
-    for row in reader:
-        if row['iso_country'] == 'DE' and row['scheduled_service'] == 'yes' and row['iata_code'] and row['type'] in ('large_airport', 'medium_airport'):
-            # Conserver les identifiants stables pour relier les sources, tout
-            # en renommant les colonnes externes vers notre modèle simplifié.
-            rows.append({'ident': row['ident'], 'iata': row['iata_code'], 'name': row['name'],
-                         'lat': float(row['latitude_deg']), 'lon': float(row['longitude_deg']),
-                         'municipality': row.get('municipality', '')})
-    return rows
-
-
-def nearest_airports(place: dict, airports: list[dict], limit=3) -> list[dict]:
-    """Classer les candidats à vol d'oiseau, avant tout calcul d'accès routier.
-
-    Un aéroport proche ne garantit ni le meilleur temps d'accès ni un vol direct.
-    """
-    return sorted([dict(row, straight_distance_m=haversine((place['lat'], place['lon']), (row['lat'], row['lon'])))
-                   for row in airports], key=lambda row: row['straight_distance_m'])[:limit]
 
 
 def dump_json(path: Path, data):
