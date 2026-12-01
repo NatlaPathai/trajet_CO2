@@ -1,9 +1,25 @@
 """Dessiner chaque tronçon avec le style de son mode, sans modifier les données."""
 import html
+from pathlib import Path
 
 import folium
+from branca.element import MacroElement, Template
 
 from moteur import COLORS, NAMES
+
+
+def fit_map_to_viewport(map_: folium.Map):
+    """Adapter la hauteur du composant à la fenêtre, dès son premier affichage.
+
+    Le petit script reste local et ne demande aucune donnée à un fournisseur.
+    Il réagit aussi au redimensionnement et à l'ouverture du panneau latéral.
+    """
+    script = (Path(__file__).parent/'assets/carte_adaptive.js').read_text(encoding='utf-8')
+    adaptive = MacroElement()
+    adaptive._name = 'ViewportHeight'
+    adaptive._template = Template('{% macro script(this, kwargs) %}\n' + script +
+        '\nfitMapToViewport({{this._parent.get_name()}});\n{% endmacro %}')
+    adaptive.add_to(map_)
 
 
 # Palette stable : un même mode garde sa couleur d'un itinéraire à l'autre.

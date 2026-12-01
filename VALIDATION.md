@@ -31,6 +31,12 @@ Les **18 tests** n'appellent pas les API de calcul :
 Les tests des fonctions retirées ne sont plus conservés ; le nombre diffère
 de l'ancienne version. Les fonctionnalités restantes restent couvertes.
 
+Hauteur adaptative : le script local a été exécuté dans un navigateur avec un
+cadre de composant simulé, sans réseau. Aux tailles 1440×1000, 1440×720 et
+390×844, les hauteurs de la carte et de son cadre sont identiques et leur bas
+s'aligne sur celui de la fenêtre. Un redimensionnement après défilement conserve
+la bonne hauteur. Cette vérification porte sur la mise en page, sans appel aux API.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```

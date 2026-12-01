@@ -11,6 +11,7 @@ en français dans le code accompagnent ce guide.
 | [`moteur.py`](../moteur.py) | `search_places`, `compare`, `roadside`, `public_transport`, `load_demo`, `csv_export`, `geojson_export` |
 | [`app.py`](../app.py) | Saisie, déclenchement des calculs, état de session, carte, tableau et graphique |
 | [`cartographie.py`](../cartographie.py) | `add_route` : styles par mode, pointillés piétons et légende |
+| [`assets/carte_adaptive.js`](../assets/carte_adaptive.js) | Hauteur de la carte adaptée à la fenêtre du navigateur |
 | [`configurer.py`](../configurer.py) | Saisie locale des clés et du contact |
 | [`exemples/`](../exemples/) | Instantanés terrestres pour la démonstration |
 | [`tests/`](../tests/) | Vérifications des transformations et de l'interface |
@@ -107,7 +108,12 @@ hypothèses, date et erreurs. Les unités internes sont mètres, secondes et kg 
 
 `app.py` démarre avec deux points non choisis et sans bundle ; il ne charge aucun
 exemple. La sélection des deux points active le calcul. La carte occupe toute la
-largeur disponible, avec un bouton plein écran ; les résultats sont en dessous.
+largeur et la hauteur disponibles dès son affichage ; les résultats sont en dessous.
+`fit_map_to_viewport()` ajoute le script local `assets/carte_adaptive.js` au rendu
+Folium. Celui-ci mesure la hauteur disponible de la fenêtre parente, redimensionne
+la carte et prévient Streamlit de la nouvelle hauteur de son cadre. Le calcul
+est refait au redimensionnement et à l'ouverture du panneau latéral. Aucun
+fournisseur n'est interrogé pour adapter l'affichage.
 Après une recherche, le bundle est conservé dans `st.session_state`. La synthèse et le graphique
 retiennent la proposition la plus rapide de chaque mode ; les autres restent
 accessibles dans le tableau et le sélecteur.

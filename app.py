@@ -21,7 +21,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
 
-from cartographie import add_route
+from cartographie import add_route, fit_map_to_viewport
 from ecotrajets import CARBON_NOTE, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
     geojson_export, scenario_key, search_places)
@@ -216,7 +216,10 @@ with st.container(key='route_map'):
     fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee') if points[x]]
     if fit_points:
         fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
-    map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=850,
+    fit_map_to_viewport(fig)
+    # Hauteur de secours avant le rendu ; le script la remplace automatiquement
+    # par la hauteur disponible de la fenêtre et recalcule au redimensionnement.
+    map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=600,
                          use_container_width=True, returned_objects=['last_clicked'])
     if map_data and map_data.get('last_clicked'):
         # Un clic fournit des coordonnées ; il prépare la prochaine demande
