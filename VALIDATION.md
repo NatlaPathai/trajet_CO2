@@ -16,7 +16,7 @@ ont été conservées lors de la réduction du périmètre.
 
 ## Tests automatisés
 
-Les **18 tests** n'appellent pas les API de calcul :
+Les **19 tests** n'appellent pas les API de calcul :
 
 - 8 tests d'adaptateurs : GPX, XML invalide, polylines, fuseaux et attente,
   annulations, catégories carbone et distances inconnues.
@@ -27,8 +27,10 @@ Les **18 tests** n'appellent pas les API de calcul :
   est plus courte en mouvement, mais plus longue une fois l'attente incluse :
   elle doit être écartée au profit du trajet au temps total minimal. Le carbone
   est demandé pour les seuls quatre trajets conservés.
-- 2 tests interface : démarrage sans exemple ni appel API, choix des deux points,
-  activation du calcul, comparaison avec réponse simulée et sélection d'un trajet.
+- 3 tests interface : démarrage sans exemple ni appel API, choix des deux points,
+  activation du calcul, comparaison avec réponse simulée, clic sur chacun des
+  quatre résultats sans recalcul ni modification des points et mode indisponible
+  visible mais désactivé. Le trajet transmis au dessin est vérifié à chaque clic.
 - 2 tests cartographiques : couleurs distinctes pour les modes d'un trajet,
   pointillés piétons, légende sans doublons, échappement des textes et absence
   de liaison inventée lorsqu'une géométrie manque.
@@ -41,6 +43,12 @@ cadre de composant simulé, sans réseau. Aux tailles 1440×1000, 1440×720 et
 390×844, les hauteurs de la carte et de son cadre sont identiques et leur bas
 s'aligne sur celui de la fenêtre. Un redimensionnement après défilement conserve
 la bonne hauteur. Cette vérification porte sur la mise en page, sans appel aux API.
+
+Panneau comparatif : vérification dans l'application avec des données de test,
+aux tailles 1440×1000 et 390×844. Les quatre boutons sont contenus dans le panneau,
+superposés à la zone de carte et visibles sans défiler. Le clic met à jour la
+sélection ; la liste déroulante des trajets est absente. Le chargement des tuiles
+et ressources cartographiques externes n'est pas couvert par cette vérification.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

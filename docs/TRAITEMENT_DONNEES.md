@@ -112,7 +112,12 @@ hypothèses, date et erreurs. Les unités internes sont mètres, secondes et kg 
 
 `app.py` démarre avec deux points non choisis et sans bundle ; il ne charge aucun
 exemple. La sélection des deux points active le calcul. La carte occupe toute la
-largeur et la hauteur disponibles dès son affichage ; les résultats sont en dessous.
+largeur et la hauteur disponibles dès son affichage. Les quatre résultats sont
+dans un panneau superposé, constitué de boutons Streamlit dans le conteneur
+`route_results`. Un clic met à jour `selected_route_id` avant le nouveau rendu :
+`add_route()` reçoit alors le trajet choisi, sans relancer `compare()`. Le panneau
+ne transmet pas de clic géographique à la carte. Les modes indisponibles restent
+visibles mais désactivés ; les détails et exports sont sous la carte.
 `fit_map_to_viewport()` ajoute le script local `assets/carte_adaptive.js` au rendu
 Folium. Celui-ci mesure la hauteur disponible de la fenêtre parente, redimensionne
 la carte et prévient Streamlit de la nouvelle hauteur de son cadre. Le calcul
@@ -120,7 +125,7 @@ est refait au redimensionnement et à l'ouverture du panneau latéral. Aucun
 fournisseur n'est interrogé pour adapter l'affichage.
 Après une recherche, le bundle est conservé dans `st.session_state`. La synthèse et le graphique
 retiennent une proposition par mode. Il n'y a qu'un trajet public dans le
-sélecteur, le tableau et les exports. La même sélection est appliquée aux
+panneau cliquable, le tableau et les exports. La même sélection est appliquée aux
 résultats déjà présents dans une session ouverte avant la mise à jour.
 
 `cartographie.add_route()` dessine une ligne par tronçon avec sa propre couleur

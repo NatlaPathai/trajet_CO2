@@ -45,6 +45,14 @@ button[kind="primary"]{border-radius:8px}
 div[data-testid="stVerticalBlockBorderWrapper"]{background:#fff;border-radius:12px}
 footer{display:none}
 @media(max-width:700px){h1{font-size:2rem!important}.block-container{padding:1rem}.metricline{font-size:1.1rem}}
+
+.st-key-route_map{position:relative;min-height:calc(100dvh - 4.5rem)}
+.st-key-route_results{position:absolute;top:1rem;right:1rem;width:300px!important;max-width:calc(100% - 4.5rem);z-index:1000;background:#fffffff5;border:1px solid #dce5dd;border-radius:14px;padding:14px;box-shadow:0 4px 22px #173f3526;max-height:calc(100% - 6rem);overflow:auto}
+.st-key-route_results [data-testid="stVerticalBlock"]{gap:.5rem}
+.st-key-route_results button{min-height:62px;justify-content:flex-start;text-align:left;padding:8px 12px}
+.st-key-route_results button p{font-size:.88rem;line-height:1.4;text-align:left}
+.st-key-route_results [data-testid="stCaptionContainer"] p{font-size:.78rem;margin:0}
+@media(max-width:700px){.st-key-route_results{top:.5rem;right:.5rem;width:270px!important;padding:10px}.st-key-route_results button{min-height:54px;padding:6px 10px}}
 </style>''', unsafe_allow_html=True)
 
 
@@ -163,6 +171,7 @@ if calculate:
         try:
             result = compare(ROOT, copy.deepcopy(points), departure, options, progress=status.write)
             st.session_state.bundle = result
+            st.session_state.selected_route_id = None
             status.update(label='Comparaison terminée' if result['routes'] else 'Aucun trajet obtenu',
                           state='complete' if result['routes'] else 'error', expanded=False)
         except (ValueError, SourceError) as exc:
@@ -188,15 +197,24 @@ if bundle:
                 st.warning(f"{NAMES.get(error['mode'],error['mode'])} · {error['stage']} : {error['message']}")
 
 route_by_id = {route['id']: route for route in routes}
-if routes:
-    default_index = next((i for i,r in enumerate(routes) if r['mode']=='TRANSIT'), 0)
-    selected_id = st.sidebar.selectbox('Trajet affiché sur la carte', list(route_by_id), index=default_index,
-        format_func=lambda key: route_by_id[key]['label'], key='route_'+bundle['created_at'])
-    selected = route_by_id[selected_id]
-else:
-    selected = None
+# Les boutons du panneau utilisent les résultats existants : changer de tracé
+# ne recalcule aucun itinéraire et ne modifie pas les points choisis.
+if st.session_state.get('selected_route_id') not in route_by_id:
+    st.session_state.selected_route_id = next(
+        (r['id'] for r in routes if r['mode'] == 'TRANSIT'),
+        routes[0]['id'] if routes else None)
+selected = route_by_id.get(st.session_state.selected_route_id)
+representatives = [next((r for r in routes if r['mode'] == mode), None)
+                   for mode in ('WALK', 'BIKE', 'CAR', 'TRANSIT')]
+representatives = [r for r in representatives if r is not None]
 
-# La carte occupe toute la largeur ; les résultats sont placés en dessous.
+
+def select_route(route_id):
+    # Callback exécuté avant le nouveau rendu : le tracé change dès le clic.
+    st.session_state.selected_route_id = route_id
+
+
+# Le panneau de boutons est superposé au composant de carte, sans défilement.
 with st.container(key='route_map'):
     # OpenStreetMap fournit uniquement le fond cartographique (tuiles chargées
     # par le navigateur). Les lignes des trajets viennent des géométries ORS ou
@@ -205,7 +223,7 @@ with st.container(key='route_map'):
     folium.TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                      attr='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
                      name='OpenStreetMap', max_zoom=19).add_to(fig)
-    Fullscreen(position='topright', title='Afficher en plein écran',
+    Fullscreen(position='topleft', title='Afficher en plein écran',
                title_cancel='Quitter le plein écran').add_to(fig)
     legend = ''
     for field, letter, color in [('depart','A','#00866a'),('arrivee','B','#173f35')]:
@@ -237,31 +255,27 @@ with st.container(key='route_map'):
             # Nouvelle clé : le prochain rendu ne réutilise pas un clic de l'ancienne carte.
             st.session_state.map_rev += 1
             st.rerun()
+    if bundle:
+        with st.container(key='route_results'):
+            st.markdown('**Comparer les trajets**')
+            st.caption('Durée totale · kg CO₂e par personne')
+            for mode in ('WALK', 'BIKE', 'CAR', 'TRANSIT'):
+                route = next((r for r in representatives if r['mode'] == mode), None)
+                if route is None:
+                    st.button(f"{NAMES[mode]} · Indisponible", disabled=True,
+                              key=f'route_unavailable_{mode}', width='stretch')
+                    continue
+                distance = (f"{route['distance_m']/1000:.0f} km"
+                            if route.get('distance_m') is not None else 'Distance indisponible')
+                active = route['id'] == st.session_state.selected_route_id
+                label = (f"{'✓ ' if active else ''}**{NAMES[mode]}** · {distance}  \n"
+                         f"{duration_text(route['elapsed_s'])} · {carbon_text(route.get('carbon_kg'))}")
+                st.button(label, key=f"route_choice_{route['id']}", width='stretch',
+                          type='primary' if active else 'secondary',
+                          on_click=select_route, args=(route['id'],))
     if legend:
         st.markdown(legend, unsafe_allow_html=True)
     st.caption(f"Cliquez sur la carte pour définir {'le départ A' if target=='Le départ' else 'l’arrivée B'}. Les points peuvent aussi être recherchés dans le panneau de gauche.")
-
-with st.container():
-    if routes:
-        st.subheader('Les options en un regard')
-        st.caption('Durées totales de la dernière recherche · émissions par personne')
-    representatives = []
-    # Les cartes de synthèse et le graphique gardent une proposition par mode :
-    # celle dont le temps total est le plus court parmi les résultats disponibles.
-    # Un seul trajet public est conservé : le plus rapide porte à porte.
-    for mode in ('WALK','BIKE','CAR','TRANSIT'):
-        candidates = [r for r in routes if r['mode']==mode]
-        if candidates:
-            representatives.append(min(candidates,key=lambda r:r['elapsed_s']))
-    summary_columns = st.columns(len(representatives)) if representatives else []
-    for column, route in zip(summary_columns, representatives):
-        value = carbon_text(route.get('carbon_kg'))
-        km = 'Distance indisponible' if route.get('distance_m') is None else f"{route['distance_m']/1000:.0f} km"
-        label = NAMES[route['mode']]
-        extra = ' · temps en mouvement' if route['mode'] in ('WALK','BIKE') else ''
-        column.markdown(f'''<div class="routebox" style="border-left-color:{COLORS[route['mode']]}"><strong>{html.escape(label)}</strong><small> · {km}{extra}</small><div class="metricline"><span>{duration_text(route['elapsed_s'])}</span><span style="font-size:1.05rem">{value}</span></div></div>''', unsafe_allow_html=True)
-    if not representatives:
-        st.caption('Choisissez le départ et l’arrivée dans le panneau de gauche ou sur la carte, puis lancez une comparaison.')
 
 st.caption('Les émissions affichées utilisent Impact CO₂ sans adaptation géographique à l’Allemagne. La marche peut apparaître à zéro dans ce périmètre de calcul.')
 

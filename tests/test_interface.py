@@ -6,6 +6,7 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 
 from moteur import load_demo
+from cartographie import add_route
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,14 +42,29 @@ class InterfaceTests(unittest.TestCase):
         self.assertFalse(button.disabled)
         with patch('moteur.compare', return_value=result) as compare:
             button.click().run()
-        self.assertEqual(len(app.exception), 0)
-        self.assertEqual(compare.call_count, 1)
-        self.assertEqual(compare.call_args.args[1]['depart']['nom'], result['scenario']['depart']['nom'])
-        self.assertEqual(len(app.metric), 3)
-        selector = next(s for s in app.sidebar.selectbox if s.label == 'Trajet affiché sur la carte')
-        selector.set_value(result['routes'][0]['id']).run()
-        self.assertEqual(len(app.exception), 0)
+            self.assertEqual(len(app.exception), 0)
+            self.assertFalse(app.selectbox)
+            self.assertEqual(len(app.metric), 3)
+            for route in result['routes']:
+                with patch('cartographie.add_route', wraps=add_route) as draw:
+                    app.button(key=f"route_choice_{route['id']}").click().run()
+                self.assertEqual(len(app.exception), 0)
+                self.assertEqual(app.session_state['selected_route_id'], route['id'])
+                self.assertEqual(draw.call_args.args[1]['id'], route['id'])
+                self.assertEqual(app.session_state['points']['depart']['nom'], result['scenario']['depart']['nom'])
+            self.assertEqual(compare.call_count, 1)
         self.assertEqual(len(app.session_state['bundle']['routes']), 4)
+
+    def test_unavailable_mode_remains_visible_but_disabled(self):
+        result = copy.deepcopy(load_demo(ROOT))
+        result['routes'] = [r for r in result['routes'] if r['mode'] != 'BIKE']
+        app = AppTest.from_file(str(ROOT/'app.py'), default_timeout=30).run()
+        app.session_state['bundle'] = result
+        app.session_state['points'] = copy.deepcopy(result['scenario'])
+        app.run()
+        self.assertEqual(len(app.exception), 0)
+        self.assertTrue(app.button(key='route_unavailable_BIKE').disabled)
+        self.assertEqual(len([b for b in app.button if (b.key or '').startswith('route_choice_')]), 3)
 
 
 if __name__ == '__main__':

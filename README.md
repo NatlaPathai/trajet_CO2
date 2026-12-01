@@ -40,12 +40,16 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 - Cliquer sur **Comparer les trajets** : changer un réglage seul ne relance pas les calculs.
 - Pour les transports publics, un seul trajet est proposé : le plus rapide
   parmi les propositions reçues, selon la durée porte à porte, attentes comprises.
-- Sélectionner le tracé, consulter ses étapes et le graphique, exporter CSV, JSON ou GeoJSON.
+- Cliquer sur un résultat dans le panneau superposé à la carte pour afficher son
+  tracé, sans liste déroulante ni nouvel appel aux API. Le mode actif est mis en
+  évidence. Les quatre modes affichent durée, distance et émissions ; un mode
+  indisponible reste visible avec son bouton désactivé.
+- Consulter les étapes et le graphique sous la carte, exporter CSV, JSON ou GeoJSON.
 - Sur la carte, chaque mode de transport a sa couleur ; les portions à pied
   sont en pointillés. Une légende présente les modes du trajet sélectionné.
 - La carte utilise toute la largeur et la hauteur disponibles dès le démarrage,
-  et s'adapte au redimensionnement de la fenêtre. Les résultats sont accessibles
-  en faisant défiler la page. Le bouton plein écran reste facultatif.
+  et s'adapte au redimensionnement de la fenêtre. Le panneau permet de comparer
+  les résultats sans défiler ; les détails et exports restent sous la carte.
 
 Le démarrage n'appelle pas les API de calcul. Le fond de carte nécessite Internet.
 Le bouton de comparaison devient disponible une fois les deux points choisis.
