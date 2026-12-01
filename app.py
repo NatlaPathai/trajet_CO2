@@ -21,7 +21,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
 
-from cartographie import add_route, fit_map_to_viewport
+from cartographie import add_route, fit_map_to_viewport, fit_points_when_changed
 from ecotrajets import CARBON_NOTE, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
     geojson_export, keep_fastest_transit, scenario_key, search_places)
@@ -61,7 +61,6 @@ footer{display:none}
 if st.session_state.get('interface_version') != 'map-first-1':
     st.session_state.points = {'nom': 'Trajet choisi', 'depart': None, 'arrivee': None}
     st.session_state.bundle = None
-    st.session_state.map_rev = st.session_state.get('map_rev', 0) + 1
     st.session_state.last_map_click = None
     st.session_state.interface_version = 'map-first-1'
 
@@ -90,7 +89,6 @@ with st.sidebar:
     st.markdown(f"**B · Arrivée**  \n{html.escape(points['arrivee']['nom']) if points['arrivee'] else 'À choisir'}")
     if st.button('⇄ Inverser les points', width='stretch', disabled=not all(points[x] for x in ('depart','arrivee'))):
         points['depart'], points['arrivee'] = points['arrivee'], points['depart']
-        st.session_state.map_rev += 1
         st.rerun()
 
     with st.expander('Rechercher un lieu ou une adresse'):
@@ -116,7 +114,6 @@ with st.sidebar:
                 field = 'depart' if st.session_state.geo_target == 'Départ' else 'arrivee'
                 points[field] = choices[location]
                 st.session_state.geo_results = []
-                st.session_state.map_rev += 1
                 st.rerun()
 
     with st.expander('Saisir des coordonnées'):
@@ -128,7 +125,6 @@ with st.sidebar:
             coord_submit = st.form_submit_button('Placer ce point')
         if coord_submit:
             points['depart' if field_label == 'Départ' else 'arrivee'] = {'nom': name or 'Point choisi', 'lat': lat, 'lon': lon}
-            st.session_state.map_rev += 1
             st.rerun()
 
     today = datetime.now(BERLIN).date()
@@ -163,11 +159,15 @@ with st.sidebar:
                 (ROOT/'.env').write_text('\n'.join(f'{k}={v}' for k,v in values.items())+'\n', encoding='utf-8')
                 st.success('Configuration enregistrée. Vous pouvez lancer une comparaison.')
 
+    # Emplacement fixe dans le panneau latéral : le suivi du calcul ne déplace
+    # pas le composant de carte dans l'arbre d'interface.
+    progress_area = st.empty()
+
 if calculate:
     # Les calculs d'itinéraires partent seulement sur ce clic. Conserver le bundle
     # permet ensuite de changer l'affichage, le graphique ou l'export sans refaire
     # la recherche. Le géocodage a son propre bouton.
-    with st.status('Comparaison en cours…', expanded=True) as status:
+    with progress_area.status('Comparaison en cours…', expanded=True) as status:
         try:
             result = compare(ROOT, copy.deepcopy(points), departure, options, progress=status.write)
             st.session_state.bundle = result
@@ -187,14 +187,16 @@ if bundle:
 # pas attribuer rétroactivement de nouveaux réglages à une ancienne comparaison.
 routes = bundle['routes'] if bundle else []
 same_points = bool(bundle and points_ready and scenario_key(points) == scenario_key(bundle['scenario']))
-if bundle:
-    same_options = asdict(options) == bundle['options']
-    if not same_points or not same_options or departure != bundle['requested_departure']:
-        st.warning('Les paramètres ont changé. Les résultats concernent encore la dernière recherche ; cliquez sur « Comparer les trajets » pour les actualiser.')
-    if bundle['errors']:
-        with st.expander(f"{len(bundle['errors'])} information(s) sur les résultats indisponibles", expanded=not bool(routes)):
-            for error in bundle['errors']:
-                st.warning(f"{NAMES.get(error['mode'],error['mode'])} · {error['stage']} : {error['message']}")
+# Garder cet emplacement même lorsqu'il n'y a aucun avertissement.
+with st.container(key='route_notices'):
+    if bundle:
+        same_options = asdict(options) == bundle['options']
+        if not same_points or not same_options or departure != bundle['requested_departure']:
+            st.warning('Les paramètres ont changé. Les résultats concernent encore la dernière recherche ; cliquez sur « Comparer les trajets » pour les actualiser.')
+        if bundle['errors']:
+            with st.expander(f"{len(bundle['errors'])} information(s) sur les résultats indisponibles", expanded=not bool(routes)):
+                for error in bundle['errors']:
+                    st.warning(f"{NAMES.get(error['mode'],error['mode'])} · {error['stage']} : {error['message']}")
 
 route_by_id = {route['id']: route for route in routes}
 # Les boutons du panneau utilisent les résultats existants : changer de tracé
@@ -225,23 +227,26 @@ with st.container(key='route_map'):
                      name='OpenStreetMap', max_zoom=19).add_to(fig)
     Fullscreen(position='topleft', title='Afficher en plein écran',
                title_cancel='Quitter le plein écran').add_to(fig)
+    fit_map_to_viewport(fig)
+    # Garder le fond et son script constants. Les éléments variables sont transmis
+    # séparément : streamlit-folium remplace cette couche sur la carte existante.
+    layers = folium.FeatureGroup(name='Trajet et points')
     legend = ''
     for field, letter, color in [('depart','A','#00866a'),('arrivee','B','#173f35')]:
         point = points[field]
         if point is None:
             continue
         folium.Marker([point['lat'],point['lon']], tooltip=f"{letter} · {html.escape(point['nom'])}",
-            icon=folium.DivIcon(html=f'<div style="background:{color};color:white;border:3px solid white;border-radius:50%;width:32px;height:32px;text-align:center;line-height:26px;font:bold 18px/26px sans-serif;box-shadow:0 2px 6px #5556">{letter}</div>', icon_size=(32,32), icon_anchor=(16,16))).add_to(fig)
+            icon=folium.DivIcon(html=f'<div style="background:{color};color:white;border:3px solid white;border-radius:50%;width:32px;height:32px;text-align:center;line-height:26px;font:bold 18px/26px sans-serif;box-shadow:0 2px 6px #5556">{letter}</div>', icon_size=(32,32), icon_anchor=(16,16))).add_to(layers)
     if selected and same_points:
         # Chaque tronçon porte son mode : couleur dédiée, marche en pointillés.
-        legend = add_route(fig, selected)
+        legend = add_route(layers, selected)
     fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee') if points[x]]
-    if fit_points:
-        fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
-    fit_map_to_viewport(fig)
+    fit_points_when_changed(layers, fit_points)
     # Hauteur de secours avant le rendu ; le script la remplace automatiquement
     # par la hauteur disponible de la fenêtre et recalcule au redimensionnement.
-    map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=600,
+    map_data = st_folium(fig, key='ecotrajets_map', height=600,
+                         feature_group_to_add=layers,
                          use_container_width=True, returned_objects=['last_clicked'])
     if map_data and map_data.get('last_clicked'):
         # Un clic fournit des coordonnées ; il prépare la prochaine demande
@@ -252,8 +257,8 @@ with st.container(key='route_map'):
             st.session_state.last_map_click = signature
             field = 'depart' if target=='Le départ' else 'arrivee'
             points[field] = {'nom':f'Point choisi ({signature[0]:.4f}, {signature[1]:.4f})', 'lat':signature[0], 'lon':signature[1]}
-            # Nouvelle clé : le prochain rendu ne réutilise pas un clic de l'ancienne carte.
-            st.session_state.map_rev += 1
+            # La signature empêche de traiter à nouveau le dernier clic lors
+            # d'un changement de trajet ; le composant conserve sa clé.
             st.rerun()
     if bundle:
         with st.container(key='route_results'):

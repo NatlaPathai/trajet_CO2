@@ -123,6 +123,23 @@ Folium. Celui-ci mesure la hauteur disponible de la fenêtre parente, redimensio
 la carte et prévient Streamlit de la nouvelle hauteur de son cadre. Le calcul
 est refait au redimensionnement et à l'ouverture du panneau latéral. Aucun
 fournisseur n'est interrogé pour adapter l'affichage.
+
+Le fond Folium (tuiles, contrôles et script initial) reste constant, avec la clé
+`ecotrajets_map`. Marqueurs et lignes sont placés dans un `FeatureGroup` transmis
+par `feature_group_to_add`, que streamlit-folium remplace sur la carte existante.
+Mettre un tracé ou un `fit_bounds` variable dans le fond changerait son empreinte
+et recréerait le composant, même avec une clé explicite. Le fond Python est donc
+reconstruit à l'identique à chaque passage, sans réutiliser un objet Folium déjà
+muté par le composant. `fit_points_when_changed()` accompagne la couche dynamique
+et recentre uniquement si les coordonnées des points ont changé. Le suivi du
+calcul reste dans un emplacement fixe du panneau latéral ; les avertissements
+ont également un conteneur fixe. Cela préserve la position du composant dans
+l'interface lorsque ces messages apparaissent ou disparaissent.
+
+Le zoom et le déplacement sont conservés lors d'un changement de mode ou d'un
+calcul sur les mêmes points. Cela ne bloque pas le chargement normal de nouvelles
+tuiles après déplacement/zoom, ni la recréation après rafraîchissement complet
+de la page. Voir l'[exemple officiel de mise à jour dynamique](https://github.com/randyzwitch/streamlit-folium/blob/master/examples/pages/dynamic_map_vs_rerender.py).
 Après une recherche, le bundle est conservé dans `st.session_state`. La synthèse et le graphique
 retiennent une proposition par mode. Il n'y a qu'un trajet public dans le
 panneau cliquable, le tableau et les exports. La même sélection est appliquée aux

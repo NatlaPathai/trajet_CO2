@@ -50,6 +50,14 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 - La carte utilise toute la largeur et la hauteur disponibles dès le démarrage,
   et s'adapte au redimensionnement de la fenêtre. Le panneau permet de comparer
   les résultats sans défiler ; les détails et exports restent sous la carte.
+- Le fond de carte est conservé pendant les calculs et changements de mode :
+  seuls les marqueurs et le tracé sont mis à jour. Le zoom et la position restent
+  inchangés tant que les points ne changent pas ; de nouveaux points recentrent la vue.
+
+Streamlit réexécute le code Python de l'interface à chaque interaction, mais le
+composant cartographique garde la même identité. Un rafraîchissement complet
+du navigateur ou une nouvelle session recrée la carte. Déplacer ou zoomer la
+carte peut charger les nouvelles tuiles nécessaires depuis OpenStreetMap.
 
 Le démarrage n'appelle pas les API de calcul. Le fond de carte nécessite Internet.
 Le bouton de comparaison devient disponible une fois les deux points choisis.

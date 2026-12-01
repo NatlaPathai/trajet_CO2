@@ -22,6 +22,30 @@ def fit_map_to_viewport(map_: folium.Map):
     adaptive.add_to(map_)
 
 
+def fit_points_when_changed(group: folium.FeatureGroup, points: list):
+    """Recentrer seulement lorsque les points changent, sans recréer la carte.
+
+    Ce script accompagne les couches dynamiques ; il ne fait pas partie du fond
+    stable. Changer de mode ou recalculer les mêmes points conserve ainsi la vue.
+    """
+    if not points:
+        return
+    bounds = MacroElement()
+    bounds._name = 'ChangedPointsBounds'
+    bounds.points = points
+    bounds._template = Template('''{% macro script(this, kwargs) %}
+    (function() {
+        const bounds = {{this.points|tojson}};
+        const signature = JSON.stringify(bounds);
+        if (window.ecoPointsSignature !== signature) {
+            window.ecoPointsSignature = signature;
+            window.map.fitBounds(bounds, {padding: [45, 45], maxZoom: 13});
+        }
+    })();
+    {% endmacro %}''')
+    bounds.add_to(group)
+
+
 # Palette stable : un même mode garde sa couleur d'un itinéraire à l'autre.
 # Les variantes ferroviaires restent distinctes, comme les modes de Transitous.
 MODE_COLORS = {
@@ -35,7 +59,7 @@ MODE_COLORS = {
 MODE_NAMES = {**NAMES, 'REGIONAL_FAST_RAIL': 'Train régional express'}
 
 
-def add_route(map_: folium.Map, route: dict) -> str:
+def add_route(map_: folium.Map | folium.FeatureGroup, route: dict) -> str:
     """Ajouter les tronçons traçables et retourner leur légende HTML.
 
     Utiliser le mode de chaque tronçon, pas le mode global TRANSIT. Les parties

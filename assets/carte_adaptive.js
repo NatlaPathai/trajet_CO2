@@ -31,15 +31,25 @@ function fitMapToViewport(map) {
     function schedule() {
         if (animation === null) animation = window.requestAnimationFrame(resize);
     }
+    function onComponentRender(event) {
+        if (event.data && event.data.type === 'streamlit:render') {
+            // Une mise à jour de couche peut rétablir la hauteur de secours du
+            // composant : réappliquer la hauteur disponible après son rendu.
+            lastSize = '';
+            window.requestAnimationFrame(schedule);
+        }
+    }
     const observer = new hostWindow.ResizeObserver(schedule);
     function cleanup() {
         observer.disconnect();
         hostWindow.removeEventListener('resize', schedule);
+        window.removeEventListener('message', onComponentRender);
         if (hostWindow.visualViewport) hostWindow.visualViewport.removeEventListener('resize', schedule);
         if (animation !== null) window.cancelAnimationFrame(animation);
     }
     observer.observe(host);
     hostWindow.addEventListener('resize', schedule);
+    window.addEventListener('message', onComponentRender);
     if (hostWindow.visualViewport) hostWindow.visualViewport.addEventListener('resize', schedule);
     window.addEventListener('pagehide', cleanup, {once: true});
     map.on('unload', cleanup);

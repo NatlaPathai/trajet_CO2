@@ -16,7 +16,7 @@ ont été conservées lors de la réduction du périmètre.
 
 ## Tests automatisés
 
-Les **19 tests** n'appellent pas les API de calcul :
+Les **20 tests** n'appellent pas les API de calcul :
 
 - 8 tests d'adaptateurs : GPX, XML invalide, polylines, fuseaux et attente,
   annulations, catégories carbone et distances inconnues.
@@ -27,10 +27,13 @@ Les **19 tests** n'appellent pas les API de calcul :
   est plus courte en mouvement, mais plus longue une fois l'attente incluse :
   elle doit être écartée au profit du trajet au temps total minimal. Le carbone
   est demandé pour les seuls quatre trajets conservés.
-- 3 tests interface : démarrage sans exemple ni appel API, choix des deux points,
+- 4 tests interface : démarrage sans exemple ni appel API, choix des deux points,
   activation du calcul, comparaison avec réponse simulée, clic sur chacun des
   quatre résultats sans recalcul ni modification des points et mode indisponible
   visible mais désactivé. Le trajet transmis au dessin est vérifié à chaque clic.
+  L'identité et le script de base du composant restent strictement identiques
+  entre démarrage, affichage des quatre modes, recalcul et modification d'un point ;
+  seul le groupe de couches change.
 - 2 tests cartographiques : couleurs distinctes pour les modes d'un trajet,
   pointillés piétons, légende sans doublons, échappement des textes et absence
   de liaison inventée lorsqu'une géométrie manque.
@@ -49,6 +52,14 @@ aux tailles 1440×1000 et 390×844. Les quatre boutons sont contenus dans le pan
 superposés à la zone de carte et visibles sans défiler. Le clic met à jour la
 sélection ; la liste déroulante des trajets est absente. Le chargement des tuiles
 et ressources cartographiques externes n'est pas couvert par cette vérification.
+
+Persistance : un repère posé sur le nœud iframe dans le navigateur reste présent
+après sélection des quatre modes, calcul avec réponse simulée et nouvelle sélection,
+y compris lorsque l'avertissement des paramètres modifiés disparaît. Le composant
+n'est donc pas remonté lors de ces actions. La persistance du nœud et du script
+initial est vérifiée sans dépendre du réseau ; le chargement effectif des tuiles
+externes n'est pas mesuré. Le script de hauteur est aussi testé après réception
+d'un nouvel événement de rendu du composant.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

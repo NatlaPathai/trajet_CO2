@@ -66,6 +66,31 @@ class InterfaceTests(unittest.TestCase):
         self.assertTrue(app.button(key='route_unavailable_BIKE').disabled)
         self.assertEqual(len([b for b in app.button if (b.key or '').startswith('route_choice_')]), 3)
 
+    def test_map_identity_stays_stable_while_layers_change(self):
+        result = copy.deepcopy(load_demo(ROOT))
+        with patch('streamlit_folium._component_func', return_value=None) as component:
+            app = AppTest.from_file(str(ROOT/'app.py'), default_timeout=30).run()
+            app.session_state['bundle'] = result
+            app.session_state['points'] = copy.deepcopy(result['scenario'])
+            app.run()
+            for route in result['routes']:
+                app.button(key=f"route_choice_{route['id']}").click().run()
+            with patch('moteur.compare', return_value=result):
+                next(b for b in app.sidebar.button if b.label == 'Comparer les trajets').click().run()
+            # Modifier aussi un point : seul le groupe dynamique doit changer.
+            points = copy.deepcopy(app.session_state['points'])
+            points['depart']['lat'] += .01
+            app.session_state['points'] = points
+            app.run()
+        self.assertEqual(len(app.exception), 0)
+        calls = [call.kwargs for call in component.call_args_list]
+        self.assertGreaterEqual(len(calls), 8)
+        self.assertEqual(len({call['key'] for call in calls}), 1)
+        self.assertEqual(len({call['script'] for call in calls}), 1)
+        self.assertGreater(len({call['feature_group'] for call in calls}), 4)
+        self.assertNotIn('L.polyline(', calls[0]['script'])
+        self.assertTrue(any('L.polyline(' in call['feature_group'] for call in calls))
+
 
 if __name__ == '__main__':
     unittest.main()
