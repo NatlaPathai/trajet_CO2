@@ -33,7 +33,7 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 
 ## Utilisation
 
-- Trois exemples enregistrés et datés : Berlin–Hambourg, Berlin–Munich, Francfort–Cologne.
+- Démarrer sur une carte centrée sur l'Allemagne, sans trajet préchargé.
 - Choisir départ/arrivée, puis cliquer sur la carte, rechercher une adresse
   allemande ou saisir des coordonnées.
 - Régler date, heure locale allemande, occupation de la voiture et stationnement.
@@ -41,11 +41,13 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 - Sélectionner le tracé, consulter ses étapes et le graphique, exporter CSV, JSON ou GeoJSON.
 - Sur la carte, chaque mode de transport a sa couleur ; les portions à pied
   sont en pointillés. Une légende présente les modes du trajet sélectionné.
+- La carte utilise toute la largeur disponible ; les résultats sont en dessous.
+  Le bouton en haut à droite de la carte permet de passer en plein écran.
 
-Le démarrage utilise un exemple local sans appeler les API de calcul. Le fond
-de carte nécessite Internet. Les tracés d'exemple sont limités à 24 points par
-tronçon, signalés par `geometry_simplified` ; les valeurs calculées sont conservées.
-Les nouvelles recherches utilisent les géométries des fournisseurs.
+Le démarrage n'appelle pas les API de calcul. Le fond de carte nécessite Internet.
+Le bouton de comparaison devient disponible une fois les deux points choisis.
+Les fichiers historiques de `exemples/` restent réservés aux tests et à la
+documentation ; ils ne sont plus proposés ni chargés dans l'interface.
 
 ## Sources et formats
 

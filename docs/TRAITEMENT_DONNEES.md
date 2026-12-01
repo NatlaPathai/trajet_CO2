@@ -105,7 +105,10 @@ Les dictionnaires Python contiennent `mode`, `distance_m`, `geometry`,
 `source` et `distance_method`. Le bundle de schéma `0.3` conserve aussi demande,
 hypothèses, date et erreurs. Les unités internes sont mètres, secondes et kg CO₂e/personne.
 
-`app.py` conserve le bundle dans `st.session_state`. La synthèse et le graphique
+`app.py` démarre avec deux points non choisis et sans bundle ; il ne charge aucun
+exemple. La sélection des deux points active le calcul. La carte occupe toute la
+largeur disponible, avec un bouton plein écran ; les résultats sont en dessous.
+Après une recherche, le bundle est conservé dans `st.session_state`. La synthèse et le graphique
 retiennent la proposition la plus rapide de chaque mode ; les autres restent
 accessibles dans le tableau et le sélecteur.
 
@@ -125,7 +128,8 @@ sans tracé, comme le stationnement, n'apparaissent pas dans le GeoJSON.
 - `.env` : clés/contact, local et ignoré par Git.
 - `.cache/*.bin` : réponses HTTP brutes, réutilisables selon leur âge.
 - `st.session_state` : points, choix et résultats pendant la session.
-- `exemples/*.json` : instantanés datés avec `snapshot=True`.
+- `exemples/*.json` : instantanés datés avec `snapshot=True`, réservés aux tests
+  et à la documentation ; non chargés par l'interface.
 - Téléchargements : résultats exportés explicitement par l'utilisateur.
 
 Le cache est réutilisé 5 minutes pour les correspondances, 24 h pour ORS,

@@ -15,15 +15,16 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import folium
+from folium.plugins import Fullscreen
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
 
 from cartographie import add_route
-from ecotrajets import CARBON_NOTE, SCENARIOS, SourceError, iso_time, load_env
+from ecotrajets import CARBON_NOTE, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
-    geojson_export, load_demo, scenario_key, search_places)
+    geojson_export, scenario_key, search_places)
 
 ROOT = Path(__file__).resolve().parent
 BERLIN = ZoneInfo('Europe/Berlin')
@@ -31,7 +32,7 @@ st.set_page_config(page_title='EcoTrajets · comparer pour choisir', page_icon='
 st.markdown('''<style>
 [data-testid="stAppViewContainer"]{background:#f6f8f5}
 [data-testid="stSidebar"]{background:#fff;border-right:1px solid #dce5dd}
-.block-container{padding-top:4.4rem;padding-bottom:2rem;max-width:1500px}
+.block-container{padding:3.5rem 1rem 1rem;max-width:none}
 h1,h2,h3{color:#173f35;letter-spacing:-.025em}
 .eyebrow{color:#36745d;font-size:.76rem;font-weight:750;letter-spacing:.17em;margin-bottom:.5rem}
 .intro{color:#5b6d62;font-size:1.05rem;max-width:740px}
@@ -47,19 +48,14 @@ footer{display:none}
 </style>''', unsafe_allow_html=True)
 
 
-def reset_points(index):
-    # Au démarrage ou au choix d'un exemple, lire des fichiers locaux plutôt que
-    # consommer des appels API. Le bundle garde le statut d'instantané historique.
-    st.session_state.points = copy.deepcopy(SCENARIOS[index])
-    st.session_state.bundle = load_demo(ROOT, index)
+# Démarrer sans lieu imposé et sans charger de résultats enregistrés.
+# Une version d'interface distincte évite de conserver un ancien exemple en session.
+if st.session_state.get('interface_version') != 'map-first-1':
+    st.session_state.points = {'nom': 'Trajet choisi', 'depart': None, 'arrivee': None}
+    st.session_state.bundle = None
     st.session_state.map_rev = st.session_state.get('map_rev', 0) + 1
     st.session_state.last_map_click = None
-
-
-# Réinitialiser les résultats si un navigateur conserve une ancienne session.
-if 'points' not in st.session_state or st.session_state.get('schema_version') != '0.3':
-    reset_points(0)
-    st.session_state.schema_version = '0.3'
+    st.session_state.interface_version = 'map-first-1'
 
 
 def carbon_text(value):
@@ -79,17 +75,12 @@ def time_text(value):
 with st.sidebar:
     st.markdown('### 🌍 EcoTrajets')
     st.caption('Comparer les transports en Allemagne')
-    example = st.selectbox('Un trajet pour commencer', range(len(SCENARIOS)), format_func=lambda i: SCENARIOS[i]['nom'])
-    if st.button('Charger cet exemple', width='stretch'):
-        reset_points(example)
-        st.rerun()
-    st.divider()
     st.subheader('Votre trajet')
     target = st.radio('Un clic sur la carte définit…', ['Le départ', 'L’arrivée'], horizontal=True, key='point_target')
     points = st.session_state.points
-    st.markdown(f"**A · Départ**  \n{html.escape(points['depart']['nom'])}")
-    st.markdown(f"**B · Arrivée**  \n{html.escape(points['arrivee']['nom'])}")
-    if st.button('⇄ Inverser les points', width='stretch'):
+    st.markdown(f"**A · Départ**  \n{html.escape(points['depart']['nom']) if points['depart'] else 'À choisir'}")
+    st.markdown(f"**B · Arrivée**  \n{html.escape(points['arrivee']['nom']) if points['arrivee'] else 'À choisir'}")
+    if st.button('⇄ Inverser les points', width='stretch', disabled=not all(points[x] for x in ('depart','arrivee'))):
         points['depart'], points['arrivee'] = points['arrivee'], points['depart']
         st.session_state.map_rev += 1
         st.rerun()
@@ -142,7 +133,8 @@ with st.sidebar:
     with st.expander('Options de la voiture'):
         parking = st.number_input('Stationnement à destination (min)', 0, 120, 10, 5)
     options = Options(occupants=occupants, parking_min=parking)
-    calculate = st.button('Comparer les trajets', type='primary', width='stretch')
+    points_ready = all(points[x] for x in ('depart', 'arrivee'))
+    calculate = st.button('Comparer les trajets', type='primary', width='stretch', disabled=not points_ready)
     st.caption('Les recherches partent uniquement après ce clic.')
 
     with st.expander('Connexions'):
@@ -163,10 +155,6 @@ with st.sidebar:
                 (ROOT/'.env').write_text('\n'.join(f'{k}={v}' for k,v in values.items())+'\n', encoding='utf-8')
                 st.success('Configuration enregistrée. Vous pouvez lancer une comparaison.')
 
-st.markdown('<div class="eyebrow">MOBILITÉ & CLIMAT · ALLEMAGNE</div>', unsafe_allow_html=True)
-st.title('Votre trajet, son impact.')
-st.markdown('<p class="intro">Explorez les possibilités, comparez le temps nécessaire et les émissions estimées pour une personne.</p>', unsafe_allow_html=True)
-
 if calculate:
     # Les calculs d'itinéraires partent seulement sur ce clic. Conserver le bundle
     # permet ensuite de changer l'affichage, le graphique ou l'export sans refaire
@@ -184,35 +172,28 @@ if calculate:
 bundle = st.session_state.bundle
 # Toujours afficher les hypothèses de la recherche ayant produit ces résultats,
 # pas attribuer rétroactivement de nouveaux réglages à une ancienne comparaison.
-routes = bundle['routes']
-same_points = scenario_key(points) == scenario_key(bundle['scenario'])
-same_options = asdict(options) == bundle['options']
-if bundle['snapshot']:
-    st.info(f"Exemple enregistré · {bundle['scenario']['depart']['nom']} → {bundle['scenario']['arrivee']['nom']} · départ du {time_text(bundle['requested_departure'])}. Cliquez sur « Comparer les trajets » pour une nouvelle recherche avec vos réglages.", icon='🗂️')
-    st.caption('Les tracés des exemples enregistrés sont simplifiés pour alléger le dépôt ; leurs distances, durées et émissions calculées sont conservées. Une nouvelle recherche utilise les tracés du fournisseur.')
-    if not same_points:
-        st.warning('Les points ont changé. La carte montre votre nouvelle sélection ; les résultats restent ceux de l’exemple jusqu’à la prochaine comparaison.')
-elif not same_points or not same_options or departure != bundle['requested_departure']:
-    st.warning('Les paramètres ont changé. Les résultats ci-dessous concernent encore la dernière recherche ; cliquez sur « Comparer les trajets » pour les actualiser.')
-else:
-    st.caption(f"Départ demandé le {time_text(bundle['requested_departure'])} · résultats calculés le {time_text(bundle['created_at'])}")
-
-if bundle['errors']:
-    with st.expander(f"{len(bundle['errors'])} information(s) sur les résultats indisponibles", expanded=not bool(routes)):
-        for error in bundle['errors']:
-            st.warning(f"{NAMES.get(error['mode'],error['mode'])} · {error['stage']} : {error['message']}")
+routes = bundle['routes'] if bundle else []
+same_points = bool(bundle and points_ready and scenario_key(points) == scenario_key(bundle['scenario']))
+if bundle:
+    same_options = asdict(options) == bundle['options']
+    if not same_points or not same_options or departure != bundle['requested_departure']:
+        st.warning('Les paramètres ont changé. Les résultats concernent encore la dernière recherche ; cliquez sur « Comparer les trajets » pour les actualiser.')
+    if bundle['errors']:
+        with st.expander(f"{len(bundle['errors'])} information(s) sur les résultats indisponibles", expanded=not bool(routes)):
+            for error in bundle['errors']:
+                st.warning(f"{NAMES.get(error['mode'],error['mode'])} · {error['stage']} : {error['message']}")
 
 route_by_id = {route['id']: route for route in routes}
 if routes:
     default_index = next((i for i,r in enumerate(routes) if r['mode']=='TRANSIT'), 0)
-    selected_id = st.selectbox('Trajet affiché sur la carte', list(route_by_id), index=default_index,
+    selected_id = st.sidebar.selectbox('Trajet affiché sur la carte', list(route_by_id), index=default_index,
         format_func=lambda key: route_by_id[key]['label'], key='route_'+bundle['created_at'])
     selected = route_by_id[selected_id]
 else:
     selected = None
 
-map_col, summary_col = st.columns([1.65, 1], gap='large')
-with map_col:
+# La carte occupe toute la largeur ; les résultats sont placés en dessous.
+with st.container(key='route_map'):
     # OpenStreetMap fournit uniquement le fond cartographique (tuiles chargées
     # par le navigateur). Les lignes des trajets viennent des géométries ORS ou
     # Transitous. Le fond de carte ne calcule aucun itinéraire.
@@ -220,18 +201,22 @@ with map_col:
     folium.TileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                      attr='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
                      name='OpenStreetMap', max_zoom=19).add_to(fig)
+    Fullscreen(position='topright', title='Afficher en plein écran',
+               title_cancel='Quitter le plein écran').add_to(fig)
+    legend = ''
     for field, letter, color in [('depart','A','#00866a'),('arrivee','B','#173f35')]:
         point = points[field]
+        if point is None:
+            continue
         folium.Marker([point['lat'],point['lon']], tooltip=f"{letter} · {html.escape(point['nom'])}",
             icon=folium.DivIcon(html=f'<div style="background:{color};color:white;border:3px solid white;border-radius:50%;width:32px;height:32px;text-align:center;line-height:26px;font:bold 18px/26px sans-serif;box-shadow:0 2px 6px #5556">{letter}</div>', icon_size=(32,32), icon_anchor=(16,16))).add_to(fig)
     if selected and same_points:
         # Chaque tronçon porte son mode : couleur dédiée, marche en pointillés.
         legend = add_route(fig, selected)
-        if legend:
-            st.markdown(legend, unsafe_allow_html=True)
-    fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee')]
-    fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
-    map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=550,
+    fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee') if points[x]]
+    if fit_points:
+        fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
+    map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=850,
                          use_container_width=True, returned_objects=['last_clicked'])
     if map_data and map_data.get('last_clicked'):
         # Un clic fournit des coordonnées ; il prépare la prochaine demande
@@ -245,11 +230,14 @@ with map_col:
             # Nouvelle clé : le prochain rendu ne réutilise pas un clic de l'ancienne carte.
             st.session_state.map_rev += 1
             st.rerun()
+    if legend:
+        st.markdown(legend, unsafe_allow_html=True)
     st.caption(f"Cliquez sur la carte pour définir {'le départ A' if target=='Le départ' else 'l’arrivée B'}. Les points peuvent aussi être recherchés dans le panneau de gauche.")
 
-with summary_col:
-    st.subheader('Les options en un regard')
-    st.caption('Durées totales selon les hypothèses enregistrées · émissions par personne')
+with st.container():
+    if routes:
+        st.subheader('Les options en un regard')
+        st.caption('Durées totales de la dernière recherche · émissions par personne')
     representatives = []
     # Les cartes de synthèse et le graphique gardent une proposition par mode :
     # celle dont le temps total est le plus court parmi les résultats disponibles.
@@ -258,14 +246,15 @@ with summary_col:
         candidates = [r for r in routes if r['mode']==mode]
         if candidates:
             representatives.append(min(candidates,key=lambda r:r['elapsed_s']))
-    for route in representatives:
+    summary_columns = st.columns(len(representatives)) if representatives else []
+    for column, route in zip(summary_columns, representatives):
         value = carbon_text(route.get('carbon_kg'))
         km = 'Distance indisponible' if route.get('distance_m') is None else f"{route['distance_m']/1000:.0f} km"
         label = NAMES[route['mode']]
         extra = ' · temps en mouvement' if route['mode'] in ('WALK','BIKE') else ''
-        st.markdown(f'''<div class="routebox" style="border-left-color:{COLORS[route['mode']]}"><strong>{html.escape(label)}</strong><small> · {km}{extra}</small><div class="metricline"><span>{duration_text(route['elapsed_s'])}</span><span style="font-size:1.05rem">{value}</span></div></div>''', unsafe_allow_html=True)
+        column.markdown(f'''<div class="routebox" style="border-left-color:{COLORS[route['mode']]}"><strong>{html.escape(label)}</strong><small> · {km}{extra}</small><div class="metricline"><span>{duration_text(route['elapsed_s'])}</span><span style="font-size:1.05rem">{value}</span></div></div>''', unsafe_allow_html=True)
     if not representatives:
-        st.info('Sélectionnez deux points puis lancez une comparaison.')
+        st.caption('Choisissez le départ et l’arrivée dans le panneau de gauche ou sur la carte, puis lancez une comparaison.')
 
 st.caption('Les émissions affichées utilisent Impact CO₂ sans adaptation géographique à l’Allemagne. La marche peut apparaître à zéro dans ce périmètre de calcul.')
 

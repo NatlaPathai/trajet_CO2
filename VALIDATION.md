@@ -22,7 +22,8 @@ Les **18 tests** n'appellent pas les API de calcul :
 - 6 tests moteur : occupation/stationnement, erreur isolée, exports, entrées
   invalides, cohérence des trois exemples et contrôle des seuls appels aux
   trois modes ORS puis aux transports publics.
-- 2 tests interface : démarrage, options, quatre modes et changement d'exemple.
+- 2 tests interface : démarrage sans exemple ni appel API, choix des deux points,
+  activation du calcul, comparaison avec réponse simulée et sélection d'un trajet.
 - 2 tests cartographiques : couleurs distinctes pour les modes d'un trajet,
   pointillés piétons, légende sans doublons, échappement des textes et absence
   de liaison inventée lorsqu'une géométrie manque.
