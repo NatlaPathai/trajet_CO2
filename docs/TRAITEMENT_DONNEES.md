@@ -46,7 +46,11 @@ puis longitude ; ORS et GeoJSON attendent l'ordre inverse, converti explicitemen
 
 `fetch_transit()` interroge MOTIS avec les points et une date munie de son
 fuseau. Les accès/sorties se font à pied et les modes demandés sont terrestres.
-Jusqu'à trois propositions sont exploitées.
+Jusqu'à trois propositions sont reçues. Après harmonisation,
+`keep_fastest_transit()` conserve uniquement celle dont `elapsed_s` est minimal :
+durée porte à porte, marche et attentes comprises. À égalité, la première est
+conservée. Le carbone n'est demandé que pour le trajet retenu. Ce choix concerne
+les propositions effectivement reçues, sans garantie d'optimum sur tout le réseau.
 
 `normalize_transit()` :
 
@@ -115,8 +119,9 @@ la carte et prévient Streamlit de la nouvelle hauteur de son cadre. Le calcul
 est refait au redimensionnement et à l'ouverture du panneau latéral. Aucun
 fournisseur n'est interrogé pour adapter l'affichage.
 Après une recherche, le bundle est conservé dans `st.session_state`. La synthèse et le graphique
-retiennent la proposition la plus rapide de chaque mode ; les autres restent
-accessibles dans le tableau et le sélecteur.
+retiennent une proposition par mode. Il n'y a qu'un trajet public dans le
+sélecteur, le tableau et les exports. La même sélection est appliquée aux
+résultats déjà présents dans une session ouverte avant la mise à jour.
 
 `cartographie.add_route()` dessine une ligne par tronçon avec sa propre couleur
 selon `leg['mode']`, et des pointillés pour `WALK`, y compris lors des accès et

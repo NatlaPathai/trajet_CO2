@@ -24,7 +24,7 @@ from streamlit_folium import st_folium
 from cartographie import add_route, fit_map_to_viewport
 from ecotrajets import CARBON_NOTE, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
-    geojson_export, scenario_key, search_places)
+    geojson_export, keep_fastest_transit, scenario_key, search_places)
 
 ROOT = Path(__file__).resolve().parent
 BERLIN = ZoneInfo('Europe/Berlin')
@@ -170,6 +170,10 @@ if calculate:
             status.update(label='Vérifier les points sélectionnés', state='error', expanded=False)
 
 bundle = st.session_state.bundle
+# Appliquer aussi la règle aux résultats déjà présents dans une session ouverte
+# avant la mise à jour ; carte, détails et exports partagent le même résultat.
+if bundle:
+    bundle['routes'] = keep_fastest_transit(bundle['routes'])
 # Toujours afficher les hypothèses de la recherche ayant produit ces résultats,
 # pas attribuer rétroactivement de nouveaux réglages à une ancienne comparaison.
 routes = bundle['routes'] if bundle else []
@@ -244,7 +248,7 @@ with st.container():
     representatives = []
     # Les cartes de synthèse et le graphique gardent une proposition par mode :
     # celle dont le temps total est le plus court parmi les résultats disponibles.
-    # Les autres correspondances restent dans le sélecteur et le tableau complet.
+    # Un seul trajet public est conservé : le plus rapide porte à porte.
     for mode in ('WALK','BIKE','CAR','TRANSIT'):
         candidates = [r for r in routes if r['mode']==mode]
         if candidates:
@@ -301,7 +305,7 @@ if selected:
                 plot_bgcolor='rgba(0,0,0,0)', xaxis_title='kg CO₂e par personne', yaxis=dict(autorange='reversed'),
                 font=dict(family='Arial',color='#173f35'), showlegend=False)
             st.plotly_chart(chart, width='stretch', config={'displayModeBar':False})
-            st.caption('Pour les transports publics, la proposition la plus rapide est représentée. Les valeurs indisponibles sont exclues du graphique.')
+            st.caption('Transports publics : seul le trajet le plus rapide porte à porte est conservé, attentes comprises. Les valeurs indisponibles sont exclues du graphique.')
     with data_tab:
         # Trois sorties complémentaires : CSV de synthèse, JSON du bundle complet
         # (dont les tronçons et hypothèses), GeoJSON du seul trajet sélectionné.

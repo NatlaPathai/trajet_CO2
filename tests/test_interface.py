@@ -48,7 +48,7 @@ class InterfaceTests(unittest.TestCase):
         selector = next(s for s in app.sidebar.selectbox if s.label == 'Trajet affiché sur la carte')
         selector.set_value(result['routes'][0]['id']).run()
         self.assertEqual(len(app.exception), 0)
-        self.assertEqual(len(app.session_state['bundle']['routes']), 6)
+        self.assertEqual(len(app.session_state['bundle']['routes']), 4)
 
 
 if __name__ == '__main__':

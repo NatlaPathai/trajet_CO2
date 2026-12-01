@@ -151,6 +151,21 @@ def public_transport(journey: dict, index: int) -> dict:
     return route
 
 
+def keep_fastest_transit(routes: list[dict]) -> list[dict]:
+    """Garder un seul trajet public : durée totale minimale, attentes comprises.
+
+    Ne pas se fier à l'ordre du fournisseur ou à la distance. À durée égale,
+    conserver la première proposition. Les autres modes restent inchangés.
+    """
+    candidates = [r for r in routes if r['mode'] == 'TRANSIT']
+    if not candidates:
+        return list(routes)
+    best = min(candidates, key=lambda r: r['elapsed_s'])
+    selected = {**best, 'id': 'transit', 'label': 'Transports publics'}
+    return [selected if r is best else r for r in routes
+            if r['mode'] != 'TRANSIT' or r is best]
+
+
 def compare(root: Path, scenario: dict, departure: str, options: Options,
             progress: Callable[[str], None] = lambda _: None) -> dict:
     """Point d'entrée du calcul déclenché par « Comparer les trajets ».
@@ -195,9 +210,11 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
         journeys = normalize_transit(fetch_transit(http, scenario, departure), departure)
         if not journeys:
             raise SourceError('Aucune correspondance trouvée pour ces points et cette date.')
-        for i, journey in enumerate(journeys):
-            enrich(journey)
-            bundle['routes'].append(public_transport(journey, i))
+        # Comparer les durées porte à porte après harmonisation, puis ne demander
+        # le carbone que pour la proposition retenue (marche et attentes incluses).
+        route = keep_fastest_transit([public_transport(j, i) for i, j in enumerate(journeys)])[0]
+        enrich(route)
+        bundle['routes'].append(route)
     except (SourceError, ValueError, KeyError, TypeError) as exc:
         bundle['errors'].append({'mode': 'TRANSIT', 'stage': 'trajet', 'message': str(exc)})
 
@@ -215,6 +232,7 @@ def load_demo(root: Path, index=0) -> dict:
     if index == 0 and complete.exists():
         bundle = json.loads(complete.read_text(encoding='utf-8'))
         bundle['snapshot'] = True
+        bundle['routes'] = keep_fastest_transit(bundle['routes'])
         return bundle
     evidence = json.loads((root/'exemples/bilan_reference.json').read_text(encoding='utf-8'))
     scenario = copy.deepcopy(SCENARIOS[index])
@@ -227,7 +245,7 @@ def load_demo(root: Path, index=0) -> dict:
             routes.extend(roadside(j, scenario, evidence['requested_departure'], options) for j in check.get('journeys', []))
     return {'schema_version': '0.3', 'created_at': evidence['created_at'], 'snapshot': True,
             'scenario': scenario, 'options': asdict(options), 'requested_departure': evidence['requested_departure'],
-            'routes': routes, 'errors': [], 'warnings': []}
+            'routes': keep_fastest_transit(routes), 'errors': [], 'warnings': []}
 
 
 def csv_export(bundle: dict) -> str:

@@ -38,6 +38,8 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
   allemande ou saisir des coordonnées.
 - Régler date, heure locale allemande, occupation de la voiture et stationnement.
 - Cliquer sur **Comparer les trajets** : changer un réglage seul ne relance pas les calculs.
+- Pour les transports publics, un seul trajet est proposé : le plus rapide
+  parmi les propositions reçues, selon la durée porte à porte, attentes comprises.
 - Sélectionner le tracé, consulter ses étapes et le graphique, exporter CSV, JSON ou GeoJSON.
 - Sur la carte, chaque mode de transport a sa couleur ; les portions à pied
   sont en pointillés. Une légende présente les modes du trajet sélectionné.
