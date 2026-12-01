@@ -39,6 +39,8 @@ L'application écoute uniquement sur la machine locale (`127.0.0.1`).
 - Régler date, heure locale allemande, occupation de la voiture et stationnement.
 - Cliquer sur **Comparer les trajets** : changer un réglage seul ne relance pas les calculs.
 - Sélectionner le tracé, consulter ses étapes et le graphique, exporter CSV, JSON ou GeoJSON.
+- Sur la carte, chaque mode de transport a sa couleur ; les portions à pied
+  sont en pointillés. Une légende présente les modes du trajet sélectionné.
 
 Le démarrage utilise un exemple local sans appeler les API de calcul. Le fond
 de carte nécessite Internet. Les tracés d'exemple sont limités à 24 points par
@@ -93,6 +95,7 @@ déterminent la disponibilité des résultats.
 | Fichier | Rôle |
 |---|---|
 | `app.py` | Interface, carte, graphique et téléchargements |
+| `cartographie.py` | Couleurs par mode, pointillés piétons et légende du tracé |
 | `moteur.py` | Assemblage, hypothèses et exports |
 | `ecotrajets.py` | Collecte, cache et harmonisation des réponses |
 | `exemples/` | Résultats terrestres historiques |

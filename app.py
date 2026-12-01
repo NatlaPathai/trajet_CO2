@@ -20,6 +20,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from streamlit_folium import st_folium
 
+from cartographie import add_route
 from ecotrajets import CARBON_NOTE, SCENARIOS, SourceError, iso_time, load_env
 from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
     geojson_export, load_demo, scenario_key, search_places)
@@ -224,12 +225,10 @@ with map_col:
         folium.Marker([point['lat'],point['lon']], tooltip=f"{letter} · {html.escape(point['nom'])}",
             icon=folium.DivIcon(html=f'<div style="background:{color};color:white;border:3px solid white;border-radius:50%;width:32px;height:32px;text-align:center;line-height:26px;font:bold 18px/26px sans-serif;box-shadow:0 2px 6px #5556">{letter}</div>', icon_size=(32,32), icon_anchor=(16,16))).add_to(fig)
     if selected and same_points:
-        for leg in selected['legs']:
-            coords = leg.get('geometry') or []
-            if len(coords) >= 2:
-                folium.PolyLine(coords, color=COLORS.get(selected['mode'],'#3367aa'),
-                    weight=5, opacity=.85,
-                    tooltip=html.escape(NAMES.get(leg['mode'],leg['mode']))).add_to(fig)
+        # Chaque tronçon porte son mode : couleur dédiée, marche en pointillés.
+        legend = add_route(fig, selected)
+        if legend:
+            st.markdown(legend, unsafe_allow_html=True)
     fit_points = [[points[x]['lat'], points[x]['lon']] for x in ('depart','arrivee')]
     fig.fit_bounds(fit_points, padding=(45,45), max_zoom=13)
     map_data = st_folium(fig, key=f"map_{st.session_state.map_rev}", height=550,

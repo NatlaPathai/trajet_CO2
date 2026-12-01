@@ -10,6 +10,7 @@ en français dans le code accompagnent ce guide.
 | [`ecotrajets.py`](../ecotrajets.py) | `HttpClient`, `fetch_ors`, `parse_gpx`, `fetch_transit`, `normalize_transit`, `ImpactClient` |
 | [`moteur.py`](../moteur.py) | `search_places`, `compare`, `roadside`, `public_transport`, `load_demo`, `csv_export`, `geojson_export` |
 | [`app.py`](../app.py) | Saisie, déclenchement des calculs, état de session, carte, tableau et graphique |
+| [`cartographie.py`](../cartographie.py) | `add_route` : styles par mode, pointillés piétons et légende |
 | [`configurer.py`](../configurer.py) | Saisie locale des clés et du contact |
 | [`exemples/`](../exemples/) | Instantanés terrestres pour la démonstration |
 | [`tests/`](../tests/) | Vérifications des transformations et de l'interface |
@@ -107,6 +108,13 @@ hypothèses, date et erreurs. Les unités internes sont mètres, secondes et kg 
 `app.py` conserve le bundle dans `st.session_state`. La synthèse et le graphique
 retiennent la proposition la plus rapide de chaque mode ; les autres restent
 accessibles dans le tableau et le sélecteur.
+
+`cartographie.add_route()` dessine une ligne par tronçon avec sa propre couleur
+selon `leg['mode']`, et des pointillés pour `WALK`, y compris lors des accès et
+correspondances. La légende ne présente que les modes possédant un tracé ; une
+géométrie absente ne crée pas de liaison artificielle. Le survol précise le mode,
+la ligne et les arrêts disponibles. Cet affichage ne modifie ni les distances,
+ni les durées, ni les émissions.
 
 `csv_export()` produit un tableau par trajet ; l'interface exporte le JSON
 complet ; `geojson_export()` fournit les géométries avec provenance. Les étapes

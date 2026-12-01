@@ -1,6 +1,6 @@
 # Validation — version terrestre 0.3
 
-Mise à jour : 26 novembre 2026. Vérification sous Windows, Python 3.12,
+Mise à jour : 1er décembre 2026. Vérification sous Windows, Python 3.12,
 Streamlit 1.67.0, Folium 1.0.0, streamlit-folium 0.27.4 et Plotly 7.1.0.
 
 ## Périmètre et exemples
@@ -15,7 +15,7 @@ ont été conservées lors de la réduction du périmètre.
 
 ## Tests automatisés
 
-Les **16 tests** n'appellent pas les API de calcul :
+Les **18 tests** n'appellent pas les API de calcul :
 
 - 8 tests d'adaptateurs : GPX, XML invalide, polylines, fuseaux et attente,
   annulations, catégories carbone et distances inconnues.
@@ -23,6 +23,9 @@ Les **16 tests** n'appellent pas les API de calcul :
   invalides, cohérence des trois exemples et contrôle des seuls appels aux
   trois modes ORS puis aux transports publics.
 - 2 tests interface : démarrage, options, quatre modes et changement d'exemple.
+- 2 tests cartographiques : couleurs distinctes pour les modes d'un trajet,
+  pointillés piétons, légende sans doublons, échappement des textes et absence
+  de liaison inventée lorsqu'une géométrie manque.
 
 Les tests des fonctions retirées ne sont plus conservés ; le nombre diffère
 de l'ancienne version. Les fonctionnalités restantes restent couvertes.
