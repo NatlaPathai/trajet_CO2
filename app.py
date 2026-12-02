@@ -173,6 +173,8 @@ if calculate:
     # la recherche. Le géocodage a son propre bouton.
     with progress_area.status('Comparaison en cours…', expanded=True) as status:
         try:
+            # Les points sont copiés pour figer la demande : déplacer ensuite un
+            # marqueur ne doit pas modifier les coordonnées des résultats stockés.
             result = compare(ROOT, copy.deepcopy(points), departure, options, progress=status.write)
             st.session_state.bundle = result
             st.session_state.selected_route_id = None
@@ -190,6 +192,9 @@ if bundle:
 # Toujours afficher les hypothèses de la recherche ayant produit ces résultats,
 # pas attribuer rétroactivement de nouveaux réglages à une ancienne comparaison.
 routes = bundle['routes'] if bundle else []
+# Comparer la demande courante à celle du bundle évite d'attribuer un ancien
+# résultat à de nouveaux réglages. En cas de points modifiés, le vieux tracé
+# n'est plus dessiné, mais les résultats restent consultables avec avertissement.
 same_points = bool(bundle and points_ready and scenario_key(points) == scenario_key(bundle['scenario']))
 # Garder cet emplacement même lorsqu'il n'y a aucun avertissement.
 with st.container(key='route_notices'):
@@ -249,6 +254,9 @@ with st.container(key='route_map'):
     fit_points_when_changed(layers, fit_points)
     # Hauteur de secours avant le rendu ; le script la remplace automatiquement
     # par la hauteur disponible de la fenêtre et recalcule au redimensionnement.
+    # Échange Python -> navigateur : Folium sérialise les points et lignes pour
+    # Leaflet. Seules les couches changent ; les données métier restent dans le
+    # bundle. Le retour navigateur ne demande ici que les coordonnées d'un clic.
     map_data = st_folium(fig, key='ecotrajets_map', height=600,
                          feature_group_to_add=layers,
                          use_container_width=True, returned_objects=['last_clicked'])
@@ -274,6 +282,8 @@ with st.container(key='route_map'):
                     st.button(f"{NAMES[mode]} · Indisponible", disabled=True,
                               key=f'route_unavailable_{mode}', width='stretch')
                     continue
+                # Conversion pour lecture uniquement : les valeurs en mètres,
+                # secondes et kg restent intactes dans le bundle et le JSON.
                 distance = (f"{route['distance_m']/1000:.0f} km"
                             if route.get('distance_m') is not None else 'Distance indisponible')
                 active = route['id'] == st.session_state.selected_route_id

@@ -83,6 +83,9 @@ def search_places(root: Path, query: str) -> list[dict]:
     if not config.get('ORS_API_KEY'):
         raise SourceError('Configurer la clé HeiGIT dans « Connexions » pour rechercher un lieu, ou cliquer sur la carte.')
     http = HttpClient(root / '.cache')
+    # Le géocodage est une collecte distincte, déclenchée par « Rechercher ».
+    # On ne conserve que les champs nécessaires au modèle de point commun ;
+    # les propriétés détaillées du lieu restent dans la réponse HTTP en cache.
     data = json.loads(http.request('https://api.heigit.org/pelias/v1/search',
         params={'text': query.strip(), 'boundary.country': 'DEU', 'size': 5},
         token=config['ORS_API_KEY'], ttl=86400))
@@ -129,6 +132,9 @@ def roadside(journey: dict, scenario: dict, departure: str, options: Options) ->
     else:
         route['legs'].append(leg)
         route['notes'].append('Temps de déplacement continu ; pauses et nuitées non comptées.')
+    # Aligner les temps ORS sur le vocabulaire des transports publics : ce champ
+    # représente notre durée comparée. Les horaires ORS sont construits à partir
+    # de l'heure choisie et d'une durée estimée, pas d'un horaire publié par ORS.
     route['door_to_door_s'] = route['elapsed_s']
     route['end'] = (iso_time(departure) + timedelta(seconds=route['elapsed_s'])).isoformat()
     route['carbon_note'] = CARBON_NOTE
@@ -160,6 +166,8 @@ def keep_fastest_transit(routes: list[dict]) -> list[dict]:
     candidates = [r for r in routes if r['mode'] == 'TRANSIT']
     if not candidates:
         return list(routes)
+    # Classer avec les secondes non arrondies, avant l'affichage. La sélection
+    # porte sur les candidats reçus, pas sur tous les voyages du réseau allemand.
     best = min(candidates, key=lambda r: r['elapsed_s'])
     selected = {**best, 'id': 'transit', 'label': 'Transports publics'}
     return [selected if r is best else r for r in routes
@@ -182,10 +190,16 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
     config = load_env(root / '.env')
     http = HttpClient(root / '.cache', config.get('APP_CONTACT', ''))
     impact = ImpactClient(http, config.get('IMPACT_CO2_API_KEY', ''))
+    # Le bundle est le résultat reproductible de cette recherche : paramètres,
+    # hypothèses, date, routes et erreurs. Les clés d'accès de config n'y entrent
+    # pas. Il alimente ensuite panneau, carte, détails et export JSON.
     bundle = {'schema_version': '0.3', 'created_at': utc_now(), 'snapshot': False,
               'scenario': copy.deepcopy(scenario), 'requested_departure': departure,
               'options': asdict(options), 'routes': [], 'errors': [], 'warnings': []}
 
+    # Une route peut rester utilisable (durée/tracé) si la source carbone échoue.
+    # Le carbone inconnu n'est pas remplacé par zéro ; l'erreur garde son étape
+    # pour distinguer absence de parcours et absence d'estimation d'émissions.
     def enrich(route):
         try:
             impact.enrich(route)
@@ -225,8 +239,9 @@ def compare(root: Path, scenario: dict, departure: str, options: Options,
 def load_demo(root: Path, index=0) -> dict:
     """Charger des résultats déjà enregistrés, sans appeler les API de calcul.
 
-    snapshot=True permet à app.py de signaler que les horaires sont historiques.
-    Ces fichiers sont des exemples allégés, distincts du cache HTTP temporaire.
+    snapshot=True identifie des horaires historiques pour les tests et la
+    documentation. L'interface actuelle n'appelle pas cette fonction ; ces
+    exemples allégés sont distincts du cache HTTP temporaire.
     """
     complete = root / 'exemples/comparaison_reference.json'
     if index == 0 and complete.exists():
@@ -255,6 +270,9 @@ def csv_export(bundle: dict) -> str:
     le modèle interne garde les unités d'origine. Le JSON conserve le détail
     des tronçons, qui n'est pas développé dans ce tableau de synthèse.
     """
+    # Sérialisation de sortie : une ligne par trajet, séparateur « ; » et BOM
+    # UTF-8 pour la lecture des accents dans Excel. Ce CSV est un export produit
+    # par l'application, pas une source supplémentaire collectée sur Internet.
     stream = io.StringIO(newline='')
     fields = ['trajet', 'mode', 'source', 'distance_km', 'duree_totale_min',
               'attente_initiale_min', 'kg_co2e_personne', 'depart_demande', 'cree_le',

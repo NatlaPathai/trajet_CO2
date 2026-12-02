@@ -165,6 +165,8 @@ class HttpClient:
         transit = url.startswith('https://api.transitous.org/')
         if transit and not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+|https?://\S+', self.contact):
             raise SourceError('Renseigner APP_CONTACT dans .env avant tout appel Transitous.')
+        # Frontière Python -> HTTP : sérialiser le corps en JSON UTF-8. Le format
+        # de réponse est indépendant : ORS reçoit du JSON mais renvoie du GPX.
         body = None if payload is None else json.dumps(payload).encode('utf-8')
         # Deux appels ayant la même URL et le même corps partagent une entrée
         # de cache. Ce hachage produit un nom de fichier, il ne chiffre pas la réponse.
@@ -195,6 +197,8 @@ class HttpClient:
             raise SourceError(f'HTTP {exc.code} : {labels.get(exc.code, "erreur du fournisseur")}.') from None
         except (URLError, TimeoutError, OSError):
             raise SourceError('Connexion impossible ou délai dépassé ; vérifier Internet et réessayer.') from None
+        # Le cache contient la réponse brute, sans harmonisation. Même un octet
+        # présent en cache doit encore passer par le parseur et ses contrôles.
         path.write_bytes(result)
         return result
 
@@ -227,12 +231,17 @@ def parse_gpx(body: bytes, mode: str) -> dict:
             totals = {local(node.tag): node.text for node in child}
     if not coords or 'distance' not in totals or 'duration' not in totals:
         raise ValueError('GPX sans tracé ou sans total distance/durée exploitable')
+    # Frontière texte XML -> nombres : convertir les chaînes en flottants et
+    # refuser les valeurs négatives, infinies ou NaN avant tout calcul carbone.
     distance = nonnegative(totals['distance'], 'Distance GPX')
     duration = nonnegative(totals['duration'], 'Durée GPX')
     for lat, lon in coords:
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             raise ValueError('Coordonnées GPX invalides')
     # Le carbone est ajouté plus tard, avec une autre source : Impact CO2.
+    # Modèle commun : les noms et unités ci-dessous seront aussi utilisés pour
+    # Transitous. Cette harmonisation permet une comparaison sans tester le format
+    # XML/JSON dans l'interface. distance_method garde la provenance de la mesure.
     return {'source': 'openrouteservice', 'mode': mode, 'distance_m': distance,
             'duration_s': duration, 'distance_method': 'total_GPX_fournisseur',
             'geometry': coords, 'carbon_kg': None}
@@ -264,6 +273,9 @@ def fetch_transit(client: HttpClient, scenario: dict, departure: str) -> dict:
     """
     iso_time(departure)
     a, b = scenario['depart'], scenario['arrivee']
+    # Jusqu'à trois candidats sont demandés pour pouvoir comparer leurs durées
+    # totales ensuite. Demander un seul candidat ne garantit pas que ce soit le
+    # plus rapide selon notre critère, qui inclut l'attente depuis l'heure choisie.
     params = {'fromPlace': f"{a['lat']},{a['lon']}", 'toPlace': f"{b['lat']},{b['lon']}",
               'time': departure, 'numItineraries': 3, 'maxItineraries': 3,
               'preTransitModes': 'WALK', 'postTransitModes': 'WALK', 'directModes': '',
@@ -294,6 +306,10 @@ def normalize_transit(data: dict, requested: str) -> list[dict]:
                 # entre les villes : utiliser le tracé du tronçon s'il existe.
                 distance = path_distance(coords) if len(coords) >= 2 else None
                 method = 'approximation_depuis_trace' if distance is not None else 'indisponible'
+            # Conserver le mode de CHAQUE tronçon : un trajet global TRANSIT
+            # peut contenir WALK, SUBURBAN, BUS... Ces codes servent à la fois
+            # au rapprochement carbone (MODE_IDS) et au style de la carte.
+            # realtime est une indication reçue, pas un abonnement aux mises à jour.
             legs.append({'mode': leg['mode'], 'duration_s': nonnegative(leg['duration'], 'Durée'),
                          'distance_m': nonnegative(distance, 'Distance') if distance is not None else None,
                          'distance_method': method, 'geometry': coords,
@@ -308,6 +324,10 @@ def normalize_transit(data: dict, requested: str) -> list[dict]:
         duration = (iso_time(item['endTime']) - iso_time(item['startTime'])).total_seconds()
         if duration < 0:
             raise ValueError('Horaires incohérents')
+        # Temps total = arrivée - premier départ + attente avant ce départ.
+        # Les attentes de correspondance sont déjà dans arrivée - premier départ :
+        # les ajouter une seconde fois surestimerait la durée. Les dates munies
+        # d'un fuseau permettent de comparer les instants malgré leurs décalages UTC.
         results.append({'source': 'Transitous', 'mode': 'TRANSIT', 'legs': legs,
                         'start': item['startTime'], 'end': item['endTime'],
                         'duration_s': duration, 'initial_wait_s': initial_wait,
@@ -331,6 +351,10 @@ class ImpactClient:
 
     def estimate(self, mode: str, distance_m: float | None) -> float | None:
         """Retourner des kg CO2e par personne, ou None si l'entrée est inconnue."""
+        # Jointure entre sources par une table de correspondance sémantique :
+        # (mode ORS/MOTIS, distance du parcours) -> catégorie Impact CO2 -> kg CO2e.
+        # Il n'existe ici ni identifiant de voyage partagé ni conversion inventée
+        # pour l'Allemagne. Une catégorie non reconnue reste inconnue (None).
         transport = MODE_IDS.get(mode)
         if transport is None or distance_m is None:
             return None
@@ -353,11 +377,15 @@ class ImpactClient:
                 token=f'Bearer {self.key}' if self.key else '', ttl=86400))
             if data.get('warning'):
                 self.warnings.append(str(data['warning']))
+            # Chercher la catégorie par son identifiant plutôt que prendre le
+            # premier élément : l'ordre de la réponse n'est pas une correspondance.
             matches = [row for row in data.get('data', []) if row.get('id') == transport]
             if len(matches) != 1:
                 raise SourceError(f'Impact CO₂ ne fournit pas le mode demandé ({transport}).')
             self.calls[signature] = nonnegative(matches[0]['value'], 'Émissions')
         result = self.calls[signature]
+        # Facteur API pour 1 km (kg CO2e/personne) x distance en km.
+        # Ne pas arrondir ici : seuls les écrans et le CSV arrondissent ensuite.
         return result * km
 
     def enrich(self, journey: dict):

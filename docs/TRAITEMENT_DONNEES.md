@@ -1,34 +1,82 @@
 # Traitement et utilisation des données
 
 Version 0.3 : marche, vélo, voiture et transports publics. Les commentaires
-en français dans le code accompagnent ce guide.
+en français dans le code accompagnent ce guide. Relu le 2 décembre 2026.
+
+L'application transforme une demande de déplacement en quatre résultats
+comparables : temps total, distance, émissions par personne et tracé. Les
+fournisseurs ne communiquent pas directement entre eux : notre code collecte
+leurs réponses, les traduit dans un modèle commun, puis les croise.
+
+| Source | Données reçues | Utilisation dans l'application |
+|---|---|---|
+| Pelias / HeiGIT | Lieux en JSON/GeoJSON | Convertir une adresse recherchée en point de départ ou d'arrivée |
+| openrouteservice / HeiGIT | Parcours marche, vélo et voiture en GPX/XML | Récupérer tracé, distance et durée de chaque parcours |
+| Transitous / MOTIS | Candidats et tronçons en JSON | Récupérer horaires, modes, accès piétons, correspondances et géométries |
+| Impact CO₂ | Émissions par catégorie et distance en JSON | Appliquer les catégories carbone aux distances des parcours/tronçons |
+| OpenStreetMap | Tuiles cartographiques chargées par le navigateur | Fournir le fond visuel ; aucun calcul de durée ou d'émissions |
+
+Les points peuvent aussi être choisis par clic ou coordonnées, sans géocodage.
+La recherche de lieu et le calcul de parcours ont chacun leur bouton ; changer
+le tracé affiché utilise les résultats déjà en mémoire.
 
 ## Fichiers
 
 | Fichier | Fonctions importantes |
 |---|---|
 | [`ecotrajets.py`](../ecotrajets.py) | `HttpClient`, `fetch_ors`, `parse_gpx`, `fetch_transit`, `normalize_transit`, `ImpactClient` |
-| [`moteur.py`](../moteur.py) | `search_places`, `compare`, `roadside`, `public_transport`, `load_demo`, `csv_export`, `geojson_export` |
+| [`moteur.py`](../moteur.py) | `search_places`, `compare`, `roadside`, `public_transport`, `keep_fastest_transit`, `csv_export`, `geojson_export` |
 | [`app.py`](../app.py) | Saisie, déclenchement des calculs, état de session, carte, tableau et graphique |
 | [`cartographie.py`](../cartographie.py) | `add_route` : styles par mode, pointillés piétons et légende |
 | [`assets/carte_adaptive.js`](../assets/carte_adaptive.js) | Hauteur de la carte adaptée à la fenêtre du navigateur |
 | [`configurer.py`](../configurer.py) | Saisie locale des clés et du contact |
-| [`exemples/`](../exemples/) | Instantanés terrestres pour la démonstration |
+| [`exemples/`](../exemples/) | Instantanés historiques pour les tests et la documentation, jamais chargés au démarrage de l'interface |
 | [`tests/`](../tests/) | Vérifications des transformations et de l'interface |
 
 ```mermaid
 flowchart TD
-    U[Points, date et options] --> M[moteur.py : compare]
-    M --> C[ecotrajets.py : collecte et harmonisation]
-    O[openrouteservice : GPX/XML] --> C
-    T[Transitous : JSON] --> C
-    I[Impact CO2 : JSON] --> C
-    C --> R[Trajets et tronçons communs]
-    R --> H[moteur.py : occupation et stationnement]
-    H --> V[app.py : carte et résultats]
+    P[Pelias : recherche de lieux] --> U[Points, date et options]
+    U --> O[openrouteservice : GPX/XML]
+    U --> T[Transitous : JSON]
+    O --> C[Harmonisation en trajets et tronçons]
+    T --> C
+    C --> S[Sélection du trajet public le plus rapide]
+    S --> I[Impact CO2 : catégorie et distance de chaque déplacement]
+    I --> H[Occupation, stationnement et bundle de résultats]
+    H --> V[app.py : panneau, carte, étapes et graphique]
     F[OpenStreetMap : fond] --> V
     V --> E[Exports CSV, JSON et GeoJSON]
 ```
+
+## Ce qui rend les sources interopérables
+
+- **Transport et formats** : appels HTTP GET/POST, corps JSON en UTF-8,
+  lecture de réponses GPX/XML et JSON, gestion commune des accès et erreurs.
+- **Structure** : les champs externes sont renommés en `distance_m`, `duration_s`,
+  `geometry`, `legs`, etc. L'interface n'a pas à interpréter le XML d'ORS ou
+  les champs spécifiques de MOTIS.
+- **Sens et conventions** : mètres/secondes/kg CO₂e, fuseaux horaires,
+  ordre latitude/longitude et correspondance des modes de transport.
+- **Croisement** : une distance issue d'ORS ou Transitous et son code de mode
+  permettent de choisir une catégorie Impact CO₂. Il ne s'agit pas d'une
+  jointure sur un identifiant de voyage partagé par les fournisseurs.
+
+| Champ du modèle commun | Sens et unité |
+|---|---|
+| `source` | Fournisseur du parcours, conservé aussi sur les tronçons |
+| `mode` | Code commun : `WALK`, `BIKE`, `CAR`, `TRANSIT` ou mode d'un tronçon |
+| `geometry` | Liste de points `[latitude, longitude]`, éventuellement vide |
+| `distance_m` | Distance en mètres ; `None` si inconnue |
+| `distance_method` | Valeur fournie, approximation depuis le tracé ou indisponible ; surtout portée par les tronçons Transitous |
+| `duration_s` | Durée du parcours fournisseur, en secondes |
+| `initial_wait_s` | Attente entre l'heure demandée et le premier départ |
+| `elapsed_s` | Durée totale utilisée pour comparer les modes |
+| `carbon_kg` | kg CO₂e par personne ; `None` si non calculable |
+| `legs` | Tronçons, chacun avec son mode, sa distance et sa provenance |
+
+Tous les dictionnaires intermédiaires n'ont pas encore tous ces champs : ils
+sont complétés au fil de la collecte, de l'enrichissement et de l'assemblage.
+Les conversions et arrondis de l'écran ne modifient pas les valeurs du bundle.
 
 ## openrouteservice
 
@@ -103,6 +151,41 @@ restent des durées en mouvement sans pauses ni nuitées.
 Une erreur d'un fournisseur est conservée sans effacer les autres résultats.
 Les valeurs inconnues restent indisponibles plutôt que remplacées par zéro.
 
+Exemple pédagogique, avec des durées fictives : l'utilisateur demande 09:00 ;
+le trajet commence à 09:10 et arrive à 10:00. La durée entre départ et arrivée
+est de 50 minutes, à laquelle s'ajoutent les 10 minutes initiales : le résultat
+comparé est **60 minutes**. Les correspondances intervenant entre 09:10 et 10:00
+sont déjà incluses dans les 50 minutes et ne sont pas ajoutées à nouveau.
+
+Pour un trajet marche → S-Bahn → marche, le code choisit les catégories carbone
+de chaque tronçon (`WALK` → 30, `SUBURBAN` → 14) puis calcule :
+
+```text
+émissions d'un tronçon = distance_m / 1000 × valeur Impact CO₂ obtenue pour 1 km
+émissions du trajet public = somme des émissions de tous les tronçons
+émissions voiture par personne = émissions calculées pour un occupant / occupants choisis
+```
+
+Si un tronçon n'a ni distance exploitable ni catégorie reconnue, le total carbone
+public reste inconnu. Le tracé et les horaires peuvent malgré tout être affichés.
+
+## Contrôles et limites de traitement
+
+Les coordonnées de la demande et du GPX, les nombres utilisés dans les calculs,
+la structure GPX et les polylines font l'objet de contrôles. La date demandée
+doit avoir un fuseau ; un trajet public à horaires inversés est refusé. Cela
+reste une validation ciblée, sans validation exhaustive contre tous les schémas
+des fournisseurs. Une erreur dans un tronçon peut faire échouer le traitement
+de la réponse Transitous entière ; seules les annulations sont explicitement
+écartées proposition par proposition.
+
+Une distance manquante est approximée uniquement si un tracé est disponible ;
+sa méthode reste indiquée. Le code ne corrige pas automatiquement les facteurs
+carbone pour l'Allemagne. Les résultats restent des estimations, avec trafic,
+pauses, attente et stationnement traités selon les hypothèses décrites plus haut.
+L'indicateur `realtime` reçu de Transitous est conservé, mais ne déclenche pas de
+rafraîchissement continu des horaires.
+
 ## Modèle commun, affichage et exports
 
 Les dictionnaires Python contiennent `mode`, `distance_m`, `geometry`,
@@ -155,6 +238,13 @@ ni les durées, ni les émissions.
 `csv_export()` produit un tableau par trajet ; l'interface exporte le JSON
 complet ; `geojson_export()` fournit les géométries avec provenance. Les étapes
 sans tracé, comme le stationnement, n'apparaissent pas dans le GeoJSON.
+
+Le CSV convertit distances en kilomètres et durées en minutes, avec séparateur
+`;` et marqueur UTF-8 pour les accents dans Excel. Le JSON conserve les détails
+du bundle et ses unités internes ; les valeurs Python `None` deviennent `null`.
+Le GeoJSON inverse explicitement les coordonnées en `[longitude, latitude]`.
+La provenance du tracé reste présente ; la note carbone précise séparément
+l'origine et les limites des facteurs d'émissions.
 
 ## Conservation et formats
 

@@ -66,6 +66,9 @@ def add_route(map_: folium.Map | folium.FeatureGroup, route: dict) -> str:
     à pied sont en pointillés, y compris les accès et correspondances. Sans
     géométrie, ne pas inventer de liaison ; ne pas l'ajouter non plus à la légende.
     """
+    # Consommer le modèle harmonisé, sans rappeler ORS, Transitous ou Impact CO2.
+    # Une couleur n'est qu'une présentation du code de mode ; changer de couleur
+    # ou de tracé affiché ne modifie ni la distance ni le calcul d'émissions.
     modes = {}
     for leg in route['legs']:
         coords = leg.get('geometry') or []

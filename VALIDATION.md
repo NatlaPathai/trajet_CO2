@@ -1,6 +1,6 @@
 # Validation — version terrestre 0.3
 
-Mise à jour : 1er décembre 2026. Vérification sous Windows, Python 3.12,
+Mise à jour : 2 décembre 2026. Vérification sous Windows, Python 3.12,
 Streamlit 1.67.0, Folium 1.0.0, streamlit-folium 0.27.4 et Plotly 7.1.0.
 
 ## Périmètre et exemples
@@ -15,6 +15,10 @@ Europe/Berlin. Ils sont explicitement historiques ; leurs valeurs terrestres
 ont été conservées lors de la réduction du périmètre.
 
 ## Tests automatisés
+
+Les ajouts de commentaires pédagogiques dans `ecotrajets.py`, `moteur.py`,
+`app.py` et `cartographie.py` ont été vérifiés par comparaison des arbres de
+syntaxe Python, hors docstrings : la logique exécutable reste identique.
 
 Les **20 tests** n'appellent pas les API de calcul :
 
