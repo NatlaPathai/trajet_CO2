@@ -27,11 +27,13 @@ from moteur import (COLORS, NAMES, Options, compare, csv_export, duration_text,
     geojson_export, keep_fastest_transit, scenario_key, search_places)
 
 ROOT = Path(__file__).resolve().parent
+LOGO = ROOT / 'assets/logo.png'
 BERLIN = ZoneInfo('Europe/Berlin')
-st.set_page_config(page_title='EcoTrajets · comparer pour choisir', page_icon='🌍', layout='wide', initial_sidebar_state='expanded')
+st.set_page_config(page_title='EcoTrajets · comparer pour choisir', page_icon=str(LOGO), layout='wide', initial_sidebar_state='expanded')
 st.markdown('''<style>
 [data-testid="stAppViewContainer"]{background:#f6f8f5}
 [data-testid="stSidebar"]{background:#fff;border-right:1px solid #dce5dd}
+.st-key-brand_logo img{width:100%!important;height:200px!important;object-fit:cover;object-position:center}
 .block-container{padding:3.5rem 1rem 1rem;max-width:none}
 h1,h2,h3{color:#173f35;letter-spacing:-.025em}
 .eyebrow{color:#36745d;font-size:.76rem;font-weight:750;letter-spacing:.17em;margin-bottom:.5rem}
@@ -80,7 +82,9 @@ def time_text(value):
 
 
 with st.sidebar:
-    st.markdown('### 🌍 EcoTrajets')
+    # Cadrer les marges transparentes par la mise en page, sans modifier le PNG.
+    with st.container(key='brand_logo'):
+        st.image(str(LOGO), width='stretch')
     st.caption('Comparer les transports en Allemagne')
     st.subheader('Votre trajet')
     target = st.radio('Un clic sur la carte définit…', ['Le départ', 'L’arrivée'], horizontal=True, key='point_target')
